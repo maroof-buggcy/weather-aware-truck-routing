@@ -29,3 +29,11 @@ USE_I18N = False
 USE_TZ = True
 
 STATIC_URL = "static/"
+
+# The default keeps only 300 entries; one heatmap alone caches a few thousand forecast hours.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "OPTIONS": {"MAX_ENTRIES": 50_000},
+    }
+}

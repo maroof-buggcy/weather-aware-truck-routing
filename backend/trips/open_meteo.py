@@ -1,0 +1,120 @@
+import logging
+from datetime import UTC, datetime, timedelta
+
+import requests
+from django.core.cache.backends.base import BaseCache
+
+from trips.exceptions import WeatherError
+from trips.risk import Weather
+from trips.routes import Location
+
+logger = logging.getLogger(__name__)
+
+FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+TIMEOUT_SECONDS = 15
+CACHE_SECONDS = 30 * 60
+LOCATIONS_PER_REQUEST = 100
+
+
+class OpenMeteoWeather:
+    def __init__(self, cache: BaseCache):
+        self.cache = cache
+
+    def weather_at(self, stops: list[tuple[Location, datetime]]) -> list[Weather]:
+        keys = []
+        for location, time in stops:
+            keys.append(cache_key(rounded(location), nearest_hour(time)))
+
+        found = self.cache.get_many(keys)
+        missing = []
+        for stop, key in zip(stops, keys):
+            if key not in found:
+                missing.append(stop)
+
+        if missing:
+            fetched = self.fetch(missing)
+            self.cache.set_many(fetched, CACHE_SECONDS)
+            found.update(fetched)
+
+        weather = []
+        for key in keys:
+            if key not in found:
+                raise WeatherError("No forecast is available for that time yet.")
+            weather.append(found[key])
+        return weather
+
+    def fetch(self, stops: list[tuple[Location, datetime]]) -> dict[str, Weather]:
+        locations = []
+        hours = []
+        for location, time in stops:
+            if rounded(location) not in locations:
+                locations.append(rounded(location))
+            hours.append(nearest_hour(time))
+
+        fetched = {}
+        for start in range(0, len(locations), LOCATIONS_PER_REQUEST):
+            batch = locations[start : start + LOCATIONS_PER_REQUEST]
+            forecasts = self.request(batch, min(hours), max(hours))
+            for location, forecast in zip(batch, forecasts):
+                fetched.update(read_forecast(location, forecast["hourly"]))
+        return fetched
+
+    def request(
+        self, locations: list[Location], first_hour: datetime, last_hour: datetime
+    ) -> list[dict]:
+        params = {
+            "latitude": ",".join(str(location.latitude) for location in locations),
+            "longitude": ",".join(str(location.longitude) for location in locations),
+            "hourly": "wind_speed_10m,rain,showers,snowfall",
+            "wind_speed_unit": "mph",
+            "precipitation_unit": "inch",
+            "timezone": "GMT",
+            "start_hour": first_hour.strftime("%Y-%m-%dT%H:%M"),
+            "end_hour": last_hour.strftime("%Y-%m-%dT%H:%M"),
+        }
+
+        try:
+            response = requests.get(FORECAST_URL, params=params, timeout=TIMEOUT_SECONDS)
+        except requests.RequestException as error:
+            raise WeatherError("The weather service could not be reached.") from error
+
+        if response.status_code != 200:
+            logger.error(
+                "Open-Meteo failed with %s: %s",
+                response.status_code,
+                response.text[:500],
+            )
+            raise WeatherError("The weather service returned an error.")
+
+        body = response.json()
+        # One location comes back as an object, several as a list.
+        if isinstance(body, dict):
+            return [body]
+        return body
+
+
+def read_forecast(location: Location, hourly: dict) -> dict[str, Weather]:
+    weather_by_key = {}
+    for index, time_text in enumerate(hourly["time"]):
+        hour = datetime.fromisoformat(time_text).replace(tzinfo=UTC)
+        rain = (hourly["rain"][index] or 0.0) + (hourly["showers"][index] or 0.0)
+        weather_by_key[cache_key(location, hour)] = Weather(
+            wind_mph=hourly["wind_speed_10m"][index] or 0.0,
+            rain_in_per_hour=rain,
+            snow_in_per_hour=hourly["snowfall"][index] or 0.0,
+        )
+    return weather_by_key
+
+
+def rounded(location: Location) -> Location:
+    # About 1 km apart, close to the forecast grid size, so nearby stops share a cache entry.
+    return Location(round(location.latitude, 2), round(location.longitude, 2))
+
+
+def nearest_hour(time: datetime) -> datetime:
+    time = time.astimezone(UTC) + timedelta(minutes=30)
+    return time.replace(minute=0, second=0, microsecond=0)
+
+
+def cache_key(location: Location, hour: datetime) -> str:
+    return f"weather:{location.latitude:.2f}:{location.longitude:.2f}:{hour:%Y%m%d%H}"

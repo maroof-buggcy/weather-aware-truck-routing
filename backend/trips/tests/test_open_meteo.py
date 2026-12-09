@@ -1,0 +1,124 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+import requests
+from django.core.cache.backends.locmem import LocMemCache
+
+from trips import open_meteo
+from trips.exceptions import WeatherError
+from trips.open_meteo import OpenMeteoWeather
+from trips.routes import Location
+
+CHICAGO = Location(41.8781, -87.6298)
+INDIANAPOLIS = Location(39.7684, -86.1581)
+NOON = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+
+
+# Answers like Open-Meteo: every hour asked for, with wind = 10 + the hour.
+class FakeOpenMeteo:
+    def __init__(self):
+        self.calls = []
+
+    def get(self, url, params, timeout):
+        self.calls.append(params)
+        latitudes = params["latitude"].split(",")
+        first = datetime.fromisoformat(params["start_hour"])
+        last = datetime.fromisoformat(params["end_hour"])
+
+        times = []
+        hour = first
+        while hour <= last:
+            times.append(hour.strftime("%Y-%m-%dT%H:%M"))
+            hour += timedelta(hours=1)
+
+        hourly = {
+            "time": times,
+            "wind_speed_10m": [10 + int(time[11:13]) for time in times],
+            "rain": [0.2] * len(times),
+            "showers": [0.1] * len(times),
+            "snowfall": [None] * len(times),
+        }
+        body = [{"hourly": hourly} for _ in latitudes]
+        return FakeResponse(200, body[0] if len(body) == 1 else body)
+
+
+class FakeResponse:
+    def __init__(self, status_code, body):
+        self.status_code = status_code
+        self.body = body
+        self.text = str(body)
+
+    def json(self):
+        return self.body
+
+
+@pytest.fixture
+def server(monkeypatch):
+    fake = FakeOpenMeteo()
+    monkeypatch.setattr(open_meteo.requests, "get", fake.get)
+    return fake
+
+
+@pytest.fixture
+def weather(request):
+    # LocMemCache instances with the same name share storage, so each test gets its own.
+    return OpenMeteoWeather(LocMemCache(request.node.name, {}))
+
+
+def test_reads_wind_rain_and_snow(server, weather):
+    [result] = weather.weather_at([(CHICAGO, NOON)])
+    assert result.wind_mph == 22
+    assert result.rain_in_per_hour == pytest.approx(0.3)
+    assert result.snow_in_per_hour == 0.0
+
+
+def test_uses_the_nearest_hour(server, weather):
+    before_half_past = NOON + timedelta(minutes=29)
+    after_half_past = NOON + timedelta(minutes=31)
+    results = weather.weather_at(
+        [(CHICAGO, before_half_past), (CHICAGO, after_half_past)]
+    )
+    assert [result.wind_mph for result in results] == [22, 23]
+
+
+def test_asks_in_the_units_the_risk_rules_use(server, weather):
+    weather.weather_at([(CHICAGO, NOON)])
+    params = server.calls[0]
+    assert params["wind_speed_unit"] == "mph"
+    assert params["precipitation_unit"] == "inch"
+
+
+def test_many_stops_share_one_request(server, weather):
+    weather.weather_at([(CHICAGO, NOON), (INDIANAPOLIS, NOON + timedelta(hours=3))])
+    assert len(server.calls) == 1
+
+
+def test_second_lookup_comes_from_the_cache(server, weather):
+    weather.weather_at([(CHICAGO, NOON)])
+    weather.weather_at([(CHICAGO, NOON)])
+    assert len(server.calls) == 1
+
+
+def test_large_lookups_are_split_into_batches(server, weather):
+    stops = [(Location(40 + index / 10, -90.0), NOON) for index in range(150)]
+    results = weather.weather_at(stops)
+    assert len(results) == 150
+    assert len(server.calls) == 2
+
+
+def test_server_error_becomes_weather_error(monkeypatch, weather):
+    def get(url, params, timeout):
+        return FakeResponse(400, {"reason": "out of range"})
+
+    monkeypatch.setattr(open_meteo.requests, "get", get)
+    with pytest.raises(WeatherError):
+        weather.weather_at([(CHICAGO, NOON)])
+
+
+def test_timeout_becomes_weather_error(monkeypatch, weather):
+    def get(url, params, timeout):
+        raise requests.Timeout()
+
+    monkeypatch.setattr(open_meteo.requests, "get", get)
+    with pytest.raises(WeatherError):
+        weather.weather_at([(CHICAGO, NOON)])
