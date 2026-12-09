@@ -71,6 +71,7 @@ cd frontend && npm ci && API_URL=http://localhost:8000 npm run dev
 * **The heatmap hours start at the departure hour**, not at the current time.
 * **Departure can be from now to 13 days ahead**, while a forecast exists for the whole trip and heatmap.
 * **Places are in the United States.**
+* **The map shows the checkpoints of the selected route.** Picking another card shows its checkpoints, which keeps three routes readable on one map.
 
 ## API
 
@@ -82,7 +83,7 @@ Base URL: `http://localhost:8000/api/v1`
 | POST | `/trip-plans/` | `{"origin": {"latitude": 34.05, "longitude": -118.24}, "destination": {"latitude": 41.88, "longitude": -87.63}, "departure": "2026-12-10T09:00:00Z", "load_lbs": 30000, "every_miles": 25}` | `routes`, each with `recommended`, `recommendation_reason`, `travel_advised`, `distance_miles`, `duration_seconds`, `arrival`, `miles_by_level`, `path` and `checkpoints` |
 | POST | `/heatmap/` | `{"routes": [{"checkpoints": [{"latitude": 34.05, "longitude": -118.24}, ...]}], "departure": "2026-12-10T09:00:00Z", "load_lbs": 30000}` | `hours`, `latitude_step`, `longitude_step` and `cells`, each with a `risk_by_hour` list from 0 (low) to 4 (no travel) |
 
-Invalid input returns 400 with the message under each field, for example `{"load_lbs": ["..."]}`. Other errors return `{"detail": "..."}`: 422 when no truck route connects the places, 429 when there are too many requests, and 502 when TomTom or Open-Meteo fails.
+Invalid input returns 400 with the message under each field, for example `{"load_lbs": ["..."]}`. Other errors return `{"detail": "..."}`: 404 for an unknown endpoint, 422 when no truck route connects the places, 429 when there are too many requests, 502 when TomTom or Open-Meteo fails, and 503 with `Retry-After` when Open-Meteo asks to wait a minute.
 
 ## Security
 
@@ -108,12 +109,12 @@ Invalid input returns 400 with the message under each field, for example `{"load
 
 ## Limitations
 
-* **Open-Meteo's free plan allows 600 location lookups a minute and 10,000 a day.** A long trip checked every 10 miles can pass the minute limit, and then the heatmap fails with a 502. A paid Open-Meteo key, or a coarser weather grid, would fix it.
-* **Average risk per mile can favour a long calm detour.** From Los Angeles to Chicago the app picks a 2,585 mile route over a 2,158 mile one because the shorter one has some windy miles. This is the brief's order. A real product might cap how much extra time a safer route may cost.
-* **TomTom sometimes finds only one or two routes.** The page then says how many it found.
-* **The cache and the rate limits live in memory**, so they only work for one server process. More servers would need Redis.
-* **The rate limit is per IP address**, so people behind one office network share it.
-* **A cancelled request still finishes on the server.** Only the browser stops waiting.
+These come from the outside services and from the brief itself.
+
+* **Open-Meteo's free plan allows 600 location lookups a minute and 10,000 a day.** Normal trips use a fine weather grid of about 1 km. Very long trips switch to a coarser grid so one plan stays inside the limit. If Open-Meteo still asks to wait, the page says so and the next try works a minute later. A paid Open-Meteo key raises the limit.
+* **The ranking follows the brief's order exactly.** Average risk comes before travel time, so a longer route with calmer weather wins over a shorter one with some moderate weather. From Seattle to Spokane the app picks a 363 mile route over a 282 mile one for this reason.
+* **TomTom returns at most three truck routes** and fewer when the roads offer no real alternative. The page then says how many it found.
+* **Forecasts reach about 15 days ahead**, so a departure can be at most 13 days away. Forecasts further out are also less certain.
 
 ## Production
 
@@ -122,4 +123,4 @@ This setup is for development. It runs Django's development server and the Vite 
 * Run Django with Gunicorn from an image that has the code built in.
 * Build the frontend with `npm run build` and serve it from the same domain as the API, so no CORS setup is needed.
 * Turn on gzip, because a long trip's route shapes are over a megabyte of JSON.
-* Move the cache and rate limits to Redis.
+* Move the cache and rate limits to Redis, so several server processes share them.

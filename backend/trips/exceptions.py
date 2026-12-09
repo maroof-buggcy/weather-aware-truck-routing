@@ -10,6 +10,10 @@ class WeatherError(ProviderError):
     pass
 
 
+class WeatherServiceBusy(WeatherError):
+    pass
+
+
 class PlaceSearchError(ProviderError):
     pass
 

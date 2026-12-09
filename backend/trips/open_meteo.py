@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import requests
 from django.core.cache.backends.base import BaseCache
 
-from trips.exceptions import WeatherError
+from trips.exceptions import WeatherError, WeatherServiceBusy
 from trips.risk import Weather
 from trips.routes import Location
 
@@ -14,6 +14,8 @@ FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 TIMEOUT_SECONDS = 15
 CACHE_SECONDS = 30 * 60
 LOCATIONS_PER_REQUEST = 100
+GRID_STEPS = (0.01, 0.05, 0.1, 0.25)
+MAX_LOCATIONS_PER_LOOKUP = 300
 
 
 class OpenMeteoWeather:
@@ -21,9 +23,10 @@ class OpenMeteoWeather:
         self.cache = cache
 
     def weather_at(self, stops: list[tuple[Location, datetime]]) -> list[Weather]:
+        step = grid_step(stops)
         keys = []
         for location, time in stops:
-            keys.append(cache_key(rounded(location), nearest_hour(time)))
+            keys.append(cache_key(snap(location, step), nearest_hour(time)))
 
         found = self.cache.get_many(keys)
         missing = []
@@ -32,7 +35,7 @@ class OpenMeteoWeather:
                 missing.append(stop)
 
         if missing:
-            fetched = self.fetch(missing)
+            fetched = self.fetch(missing, step)
             self.cache.set_many(fetched, CACHE_SECONDS)
             found.update(fetched)
 
@@ -43,12 +46,13 @@ class OpenMeteoWeather:
             weather.append(found[key])
         return weather
 
-    def fetch(self, stops: list[tuple[Location, datetime]]) -> dict[str, Weather]:
+    def fetch(self, stops: list[tuple[Location, datetime]], step: float) -> dict[str, Weather]:
         locations = []
         hours = []
         for location, time in stops:
-            if rounded(location) not in locations:
-                locations.append(rounded(location))
+            snapped = snap(location, step)
+            if snapped not in locations:
+                locations.append(snapped)
             hours.append(nearest_hour(time))
 
         fetched = {}
@@ -78,6 +82,9 @@ class OpenMeteoWeather:
         except requests.RequestException as error:
             raise WeatherError("The weather service could not be reached.") from error
 
+        if response.status_code == 429:
+            logger.warning("Open-Meteo rate limit: %s", response.text[:500])
+            raise WeatherServiceBusy("The weather service is busy. Try again in a minute.")
         if response.status_code != 200:
             logger.error(
                 "Open-Meteo failed with %s: %s",
@@ -106,9 +113,21 @@ def read_forecast(location: Location, hourly: dict) -> dict[str, Weather]:
     return weather_by_key
 
 
-def rounded(location: Location) -> Location:
-    # About 1 km, so nearby stops share a cache entry.
-    return Location(round(location.latitude, 2), round(location.longitude, 2))
+def grid_step(stops: list[tuple[Location, datetime]]) -> float:
+    # Open-Meteo's free plan counts every location, so very long trips share nearby lookups.
+    for step in GRID_STEPS:
+        locations = set()
+        for location, _ in stops:
+            locations.add(snap(location, step))
+        if len(locations) <= MAX_LOCATIONS_PER_LOOKUP:
+            return step
+    return GRID_STEPS[-1]
+
+
+def snap(location: Location, step: float) -> Location:
+    latitude = round(round(location.latitude / step) * step, 2)
+    longitude = round(round(location.longitude / step) * step, 2)
+    return Location(latitude, longitude)
 
 
 def nearest_hour(time: datetime) -> datetime:

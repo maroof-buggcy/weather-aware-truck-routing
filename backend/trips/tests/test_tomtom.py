@@ -13,8 +13,7 @@ CHICAGO = Location(41.8781, -87.6298)
 INDIANAPOLIS = Location(39.7684, -86.1581)
 DEPARTURE = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
 
-# Three points heading north; the second gap is twice as long as the first.
-# TomTom only reports distance and time for the first and last point.
+# TomTom times only the first and last of these three points; the second gap is twice the first.
 ROUTE_DATA = {
     "legs": [
         {

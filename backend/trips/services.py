@@ -115,7 +115,6 @@ class TripPlanner:
                 all_stops.append((location, arrival))
             stops_per_route.append(stops)
 
-        # One call for all routes.
         weather_for_all = self.weather.weather_at(all_stops)
 
         checkpoints_per_route = []

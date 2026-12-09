@@ -22,7 +22,6 @@ MIDDLEWARE = [
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 
-# Nothing is stored.
 DATABASES = {}
 
 LANGUAGE_CODE = "en-us"

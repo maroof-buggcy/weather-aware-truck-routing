@@ -5,8 +5,8 @@ import requests
 from django.core.cache.backends.locmem import LocMemCache
 
 from trips import open_meteo
-from trips.exceptions import WeatherError
-from trips.open_meteo import OpenMeteoWeather
+from trips.exceptions import WeatherError, WeatherServiceBusy
+from trips.open_meteo import MAX_LOCATIONS_PER_LOOKUP, OpenMeteoWeather, grid_step
 from trips.routes import Location
 
 CHICAGO = Location(41.8781, -87.6298)
@@ -120,3 +120,29 @@ def test_timeout_becomes_weather_error(monkeypatch, weather):
     monkeypatch.setattr(open_meteo.requests, "get", get)
     with pytest.raises(WeatherError):
         weather.weather_at([(CHICAGO, NOON)])
+
+
+def test_rate_limit_becomes_a_busy_error(monkeypatch, weather):
+    def get(url, params, timeout):
+        return FakeResponse(429, {"reason": "Minutely API request limit exceeded"})
+
+    monkeypatch.setattr(open_meteo.requests, "get", get)
+    with pytest.raises(WeatherServiceBusy):
+        weather.weather_at([(CHICAGO, NOON)])
+
+
+def test_normal_trips_keep_the_fine_grid():
+    stops = [(Location(40 + index / 10, -90.0), NOON) for index in range(150)]
+    assert grid_step(stops) == 0.01
+
+
+def test_very_long_trips_share_lookups_on_a_coarser_grid(server, weather):
+    stops = [(Location(30 + index / 100, -90.0), NOON) for index in range(1_000)]
+    assert grid_step(stops) > 0.01
+
+    results = weather.weather_at(stops)
+    assert len(results) == 1_000
+    looked_up = 0
+    for call in server.calls:
+        looked_up += len(call["latitude"].split(","))
+    assert looked_up <= MAX_LOCATIONS_PER_LOOKUP

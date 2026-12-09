@@ -1,7 +1,8 @@
+from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework.views import APIView, exception_handler
 
-from trips.exceptions import NoRouteFound, ProviderError
+from trips.exceptions import NoRouteFound, ProviderError, WeatherServiceBusy
 from trips.heatmap import build_heatmap
 from trips.routes import Location
 from trips.serializers import (
@@ -69,8 +70,15 @@ class HeatmapView(APIView):
 
 
 def api_exception_handler(error, context):
+    if isinstance(error, WeatherServiceBusy):
+        return Response({"detail": str(error)}, status=503, headers={"Retry-After": "60"})
     if isinstance(error, NoRouteFound):
         return Response({"detail": str(error)}, status=422)
     if isinstance(error, ProviderError):
         return Response({"detail": str(error)}, status=502)
     return exception_handler(error, context)
+
+
+@api_view(["GET", "POST"])
+def unknown_endpoint(request):
+    return Response({"detail": "Not found."}, status=404)
