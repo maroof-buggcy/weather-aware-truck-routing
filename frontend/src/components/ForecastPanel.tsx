@@ -10,6 +10,7 @@ import Typography from '@mui/material/Typography';
 
 import { formatDateTime } from '@/lib/format';
 import { RISK_COLORS, RISK_LABELS, RISK_LEVELS } from '@/lib/risk';
+import { colors } from '@/theme';
 import type { HeatmapResponseDTO } from '@/types/dto/trips';
 
 type ForecastPanelProps = {
@@ -127,7 +128,7 @@ function Legend() {
             useFlexGap
             sx={{ flexWrap: 'wrap' }}
         >
-            {RISK_LEVELS.filter((level) => level !== 'low').map((level) => (
+            {RISK_LEVELS.map((level) => (
                 <Stack
                     key={level}
                     direction="row"
@@ -147,9 +148,19 @@ function Legend() {
                     </Typography>
                 </Stack>
             ))}
-            <Typography variant="caption" color="text.secondary">
-                Clear areas are low risk
-            </Typography>
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+                <Box
+                    sx={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: '50%',
+                        bgcolor: colors.laneYellow,
+                        border: 2,
+                        borderColor: colors.asphalt,
+                    }}
+                />
+                <Typography variant="caption">Truck at this hour</Typography>
+            </Stack>
         </Stack>
     );
 }

@@ -6,7 +6,7 @@ import Typography from '@mui/material/Typography';
 
 import { RiskBar } from '@/components/RiskBar';
 import { formatDateTime, formatDuration, formatMiles } from '@/lib/format';
-import { riskRank } from '@/lib/risk';
+import { RISK_LABELS, riskRank } from '@/lib/risk';
 import { colors } from '@/theme';
 import type { TripPlanResponseRouteDTO } from '@/types/dto/trips';
 
@@ -103,9 +103,10 @@ export function RouteCard({
                     {formatDateTime(route.arrival)}
                 </Typography>
 
-                <Box sx={{ my: 1.5 }}>
+                <Box sx={{ mt: 1.5, mb: 0.5 }}>
                     <RiskBar milesByLevel={route.miles_by_level} />
                 </Box>
+                <RiskSummary route={route} />
                 <WorstSpot route={route} />
                 {route.recommendation_reason && (
                     <Typography
@@ -135,8 +136,16 @@ function WorstSpot({ route }: { route: TripPlanResponseRouteDTO }) {
     }
     return (
         <Typography variant="body2">
-            Worst at mile {Math.round(worst.miles_from_start)},{' '}
-            {formatDateTime(worst.arrival)}: {worst.reasons.join(', ')}
+            {`Worst: ${RISK_LABELS[worst.level]} at mile ${Math.round(worst.miles_from_start)}, ${formatDateTime(worst.arrival)}, ${worst.reasons.join(', ')}`}
+        </Typography>
+    );
+}
+
+function RiskSummary({ route }: { route: TripPlanResponseRouteDTO }) {
+    const miles = route.miles_by_level;
+    return (
+        <Typography variant="body2" sx={{ mb: 1, fontWeight: 600 }}>
+            {`Severe ${Math.round(miles.severe + miles.no_travel)} mi, High ${Math.round(miles.high)} mi, Avg risk ${route.average_risk.toFixed(2)}`}
         </Typography>
     );
 }

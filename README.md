@@ -50,15 +50,16 @@ cd frontend && npm ci && API_URL=http://localhost:8000 npm run dev
 4. Open-Meteo gives the hourly forecast for every checkpoint at that time. All checkpoints of all routes go in one batched lookup.
 5. Each checkpoint gets a risk level from the wind, rain and snow rules and the load rules in the brief. The worst one counts.
 6. The road between two checkpoints takes the worse level of its two ends. This gives the miles at each level for every route.
-7. Routes are ranked in the brief's order: fewest severe miles, then fewest high miles, then lowest average risk, then shortest travel time. The recommended card says which step decided it.
-8. After the routes are shown, the app loads a weather heatmap for the next 48 hours around the roads. The slider and the Play button move through the hours.
+7. Routes are ranked in the brief's order: fewest severe miles, then fewest high miles, then lowest average risk, then shortest travel time. The recommended card says which step decided it and shows both numbers.
+8. After the routes are shown, the app loads a weather heatmap for the next 48 hours around the roads. The slider and the Play button move through the hours, and a marker shows where the truck is at that hour.
 
 ## Design decisions
 
 * **The ranking is the brief's, with one rule in front.** A route with a No Travel stretch is never recommended over a route without one. When every route has one, the page says so and suggests a later departure.
+* **Close averages are a tie.** Average risk is per mile, so calm extra miles lower it. Without a tie band a long detour wins: from Denver to Chicago it picked a 1,339 mile route over a 1,006 mile one with less moderate weather. Averages within 0.1 of a level now count as equal, so the drive time decides.
 * **Average risk is per mile.** Each mile counts its level from 0 (low) to 4 (no travel), and the total is divided by the route's miles.
-* **The heatmap follows the roads.** The trip is split into about 12 squares across, and only the squares the roads pass through, plus one ring around them, get a forecast. Squares sit on a 0.25 degree grid, so nearby trips ask for the same points and share the cache.
-* **The map does as little work as it can.** The map code loads after the form. Route shapes and heatmap squares are sent to the map once per trip. Selecting a route, hovering a card or moving the slider only changes colour rules, so each of these shows up within one frame.
+* **The heatmap follows the roads.** Only the squares the roads pass through, plus one ring around them, get a forecast. The app uses the smallest squares that keep this to 150, so a plan and its heatmap fit Open-Meteo's minute limit. Squares sit on a 0.25 degree grid, so nearby trips share the cache, and are widened east to west so they look square on the map.
+* **The map does as little work as it can.** The map code loads after the form. Route shapes are simplified on the server to about 20 m and sent gzipped, so LA to New York is about 100 KB instead of 2.5 MB. Shapes and heatmap squares are sent to the map once per trip. Hovering a card or moving the slider only changes colour rules.
 * **No database.** Nothing needs to be saved, so the API only keeps a cache in memory. Forecasts are cached for 30 minutes and place searches for a day.
 
 ## Assumptions
@@ -66,7 +67,9 @@ cd frontend && npm ci && API_URL=http://localhost:8000 npm run dev
 * **Load weight is cargo only.** Routing adds 35,000 lb for an empty truck. The cargo limit is 45,000 lb, so the whole truck stays within the 80,000 lb US limit.
 * **A value on a shared boundary takes the higher level.** Rain of exactly 0.25 in/hr is High. The brief's top rain and snow bands are strict, so 1.00 in/hr of rain is Severe and anything above is No Travel.
 * **Severe miles include No Travel miles** when routes are compared.
-* **Tiny differences don't decide.** Miles are compared to 0.1 mile and average risk to 0.01.
+* **Tiny differences don't decide.** Gaps under 0.1 mile, or under 0.1 in average risk, count as a tie.
+* **Wind means sustained wind**, as the brief gives one wind value. Gusts are shown in the checkpoint popup but don't change the risk.
+* **Times are shown in the browser's time zone**, with its short name.
 * **Rain is rain plus showers** from Open-Meteo.
 * **The heatmap hours start at the departure hour**, not at the current time.
 * **Departure can be from now to 13 days ahead**, while a forecast exists for the whole trip and heatmap.
@@ -80,16 +83,17 @@ Base URL: `http://localhost:8000/api/v1`
 | Method | Endpoint | Payload | Response |
 | --- | --- | --- | --- |
 | GET | `/places/?query=chicago` | None | `places` with `name`, `latitude` and `longitude` |
-| POST | `/trip-plans/` | `{"origin": {"latitude": 34.05, "longitude": -118.24}, "destination": {"latitude": 41.88, "longitude": -87.63}, "departure": "2026-12-10T09:00:00Z", "load_lbs": 30000, "every_miles": 25}` | `routes`, each with `recommended`, `recommendation_reason`, `travel_advised`, `distance_miles`, `duration_seconds`, `arrival`, `miles_by_level`, `path` and `checkpoints` |
+| POST | `/trip-plans/` | `{"origin": {"latitude": 34.05, "longitude": -118.24}, "destination": {"latitude": 41.88, "longitude": -87.63}, "departure": "2026-12-10T09:00:00Z", "load_lbs": 30000, "every_miles": 25}` | `routes`, each with `recommended`, `recommendation_reason`, `travel_advised`, `distance_miles`, `duration_seconds`, `arrival`, `miles_by_level`, `average_risk`, `path`, `checkpoints` and `stretches` (the miles between checkpoints and their level) |
 | POST | `/heatmap/` | `{"routes": [{"checkpoints": [{"latitude": 34.05, "longitude": -118.24}, ...]}], "departure": "2026-12-10T09:00:00Z", "load_lbs": 30000}` | `hours`, `latitude_step`, `longitude_step` and `cells`, each with a `risk_by_hour` list from 0 (low) to 4 (no travel) |
 
-Invalid input returns 400 with the message under each field, for example `{"load_lbs": ["..."]}`. Other errors return `{"detail": "..."}`: 404 for an unknown endpoint, 422 when no truck route connects the places, 429 when there are too many requests, 502 when TomTom or Open-Meteo fails, and 503 when Open-Meteo has reached its limit, with `Retry-After` when the wait is one minute.
+Invalid input returns 400 with the message under each field, for example `{"load_lbs": ["..."]}`. Other errors return `{"detail": "..."}`: 404 for an unknown endpoint, 422 when no truck route connects the places, 429 when there are too many requests, 502 when TomTom or Open-Meteo fails, 503 when Open-Meteo has reached its limit, with `Retry-After` when the wait is one minute, and 500 for anything unexpected.
 
 ## Security
 
 * The TomTom key stays on the server. The browser only talks to this API.
 * Every request is checked: coordinates in range, origin and destination different, load from 1 to 45,000 lb, spacing of 10, 25 or 50 miles, departure from now to 13 days ahead, at most 3 routes and 400 checkpoints per route for the heatmap.
-* When TomTom or Open-Meteo fails, the client gets a short message and the log gets the details.
+* When TomTom or Open-Meteo fails, or anything else goes wrong, the client gets a short JSON message and the log gets the details.
+* The page checks the top level shape of every API answer before using it.
 * Each visitor can plan 30 trips an hour (60 planning requests, since a trip and its heatmap are two) and run 600 place searches an hour. The limits can be changed with `PLANNING_RATE` and `PLACE_SEARCH_RATE`.
 * Nothing about the user is stored.
 * The font is served from the app itself, not from Google Fonts.
@@ -111,8 +115,7 @@ Invalid input returns 400 with the message under each field, for example `{"load
 
 These come from the outside services and from the brief itself.
 
-* **Open-Meteo's free plan allows 600 location lookups a minute, 5,000 an hour and 10,000 a day.** Normal trips use a fine weather grid of about 1 km. Very long trips switch to a coarser grid, which keeps a plan across the country inside the minute limit. If Open-Meteo still asks to wait, the page says so and asks to try again. A paid Open-Meteo key raises the limit.
-* **The ranking follows the brief's order exactly.** Average risk comes before travel time, so a longer route with calmer weather wins over a shorter one with some moderate weather. From Seattle to Spokane the app picks a 363 mile route over a 282 mile one for this reason.
+* **Open-Meteo's free plan allows 600 location lookups a minute, 5,000 an hour and 10,000 a day.** Normal trips use a fine weather grid of about 1 km. Very long trips switch to a coarser grid, which keeps a plan across the country inside the minute limit. If Open-Meteo still asks to wait, the heatmap tries again by itself after the wait it gives.
 * **TomTom returns at most three truck routes** and fewer when the roads offer no real alternative. The page then says how many it found.
 * **Forecasts reach about 15 days ahead**, so a departure can be at most 13 days away. Forecasts further out are also less certain.
 
@@ -122,5 +125,4 @@ This setup is for development. It runs Django's development server and the Vite 
 
 * Run Django with Gunicorn from an image that has the code built in.
 * Build the frontend with `npm run build` and serve it from the same domain as the API, so no CORS setup is needed.
-* Turn on gzip, because a long trip's route shapes are over a megabyte of JSON.
 * Move the cache and rate limits to Redis, so several server processes share them.
