@@ -3,6 +3,7 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 from rest_framework.test import APIClient
+from rest_framework.throttling import ScopedRateThrottle
 
 from trips import views
 from trips.exceptions import NoRouteFound, RoutingError
@@ -16,6 +17,7 @@ URL = "/api/v1/trip-plans/"
 
 ROUTE_KEYS = {
     "recommended",
+    "recommendation_reason",
     "travel_advised",
     "distance_miles",
     "duration_seconds",
@@ -116,7 +118,7 @@ def test_path_is_longitude_then_latitude(use_planner):
     [
         ({"load_lbs": 0}, "load_lbs"),
         ({"load_lbs": -500}, "load_lbs"),
-        ({"load_lbs": 80_001}, "load_lbs"),
+        ({"load_lbs": 45_001}, "load_lbs"),
         ({"every_miles": 0}, "every_miles"),
         ({"origin": {"latitude": 91, "longitude": -90}}, "origin"),
         ({"origin": {"latitude": 40, "longitude": -181}}, "origin"),
@@ -164,36 +166,63 @@ def test_provider_failure_is_502_with_a_safe_message(use_planner):
     assert response.json() == {"detail": "The routing service returned an error."}
 
 
-def heatmap_query(**changes):
-    query = {
-        "south": 39.7,
-        "west": -87.7,
-        "north": 41.9,
-        "east": -86.1,
+def heatmap_request(**changes):
+    body = {
+        "routes": [
+            {
+                "checkpoints": [
+                    {"latitude": 41.88, "longitude": -87.63},
+                    {"latitude": 39.77, "longitude": -86.16},
+                ]
+            }
+        ],
         "departure": (timezone.now() + timedelta(hours=1)).isoformat(),
         "load_lbs": 30_000,
     }
-    query.update(changes)
-    return query
+    body.update(changes)
+    return body
 
 
-def test_heatmap_returns_every_cell_and_hour(monkeypatch):
+def post_heatmap(body):
+    return APIClient().post("/api/v1/heatmap/", body, format="json")
+
+
+def test_heatmap_returns_cells_and_hours(monkeypatch):
     monkeypatch.setattr(views, "weather_provider", FakeWeather)
-    response = APIClient().get("/api/v1/heatmap/", heatmap_query())
+    response = post_heatmap(heatmap_request())
 
     assert response.status_code == 200
     body = response.json()
+    assert set(body) == {"hours", "latitude_step", "longitude_step", "cells"}
     assert len(body["hours"]) == HOURS
-    assert len(body["cells"]) == 144
     assert set(body["cells"][0]) == {"latitude", "longitude", "risk_by_hour"}
     assert body["cells"][0]["risk_by_hour"][0] == 0
 
 
-def test_heatmap_rejects_an_upside_down_area(monkeypatch):
+@pytest.mark.parametrize(
+    "routes",
+    [
+        [],
+        [{"checkpoints": [{"latitude": 41.88, "longitude": -87.63}]}],
+        [{"checkpoints": [{"latitude": 91, "longitude": -87.63}] * 2}],
+        [{"checkpoints": [{"latitude": 41.88, "longitude": -87.63}] * 2}] * 4,
+    ],
+)
+def test_heatmap_rejects_bad_routes(monkeypatch, routes):
     monkeypatch.setattr(views, "weather_provider", FakeWeather)
-    response = APIClient().get("/api/v1/heatmap/", heatmap_query(north=30))
+    response = post_heatmap(heatmap_request(routes=routes))
     assert response.status_code == 400
-    assert "non_field_errors" in response.json()
+    assert "routes" in response.json()
+
+
+def test_planning_is_rate_limited(use_planner, monkeypatch):
+    use_planner(FakeRouting())
+    monkeypatch.setattr(
+        ScopedRateThrottle, "THROTTLE_RATES", {"planning": "2/hour", "places": "2/hour"}
+    )
+    assert post(trip()).status_code == 200
+    assert post(trip()).status_code == 200
+    assert post(trip()).status_code == 429
 
 
 class FakePlaces:

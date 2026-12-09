@@ -126,15 +126,33 @@ class RouteRisk:
         return self.miles_at(RiskLevel.NO_TRAVEL) == 0
 
     @property
-    def rank_key(self) -> tuple[float, float, float, float, int]:
-        # Miles, not shares: extra calm miles must not make a detour win.
+    def average_risk(self) -> float:
+        if self.total_miles == 0:
+            return 0.0
+        weighted_miles = 0.0
+        for level, miles in self.miles_by_level.items():
+            weighted_miles += level * miles
+        return weighted_miles / self.total_miles
+
+    @property
+    def rank_key(self) -> tuple[bool, float, float, float, int]:
+        # Brief's order, after ruling out no-travel routes.
         return (
-            round(self.miles_at(RiskLevel.NO_TRAVEL), 1),
-            round(self.miles_at(RiskLevel.SEVERE), 1),
+            not self.travel_advised,
+            round(self.miles_at(RiskLevel.SEVERE) + self.miles_at(RiskLevel.NO_TRAVEL), 1),
             round(self.miles_at(RiskLevel.HIGH), 1),
-            round(self.miles_at(RiskLevel.MODERATE), 1),
+            round(self.average_risk, 2),
             self.duration_seconds,
         )
+
+
+RANKING_REASONS = (
+    "Avoids weather where trucks shouldn't travel",
+    "Fewest severe-weather miles",
+    "Fewest high-risk miles",
+    "Lowest average weather risk",
+    "Same weather risk, shortest drive",
+)
 
 
 def score_route(
@@ -152,3 +170,18 @@ def recommend(routes: list[RouteRisk]) -> RouteRisk:
         if route.rank_key < best.rank_key:
             best = route
     return best
+
+
+def recommendation_reason(best: RouteRisk, routes: list[RouteRisk]) -> str:
+    others = []
+    for route in routes:
+        if route is not best:
+            others.append(route)
+    if not others:
+        return "The only truck route found"
+
+    runner_up = recommend(others)
+    for step, reason in enumerate(RANKING_REASONS):
+        if best.rank_key[step] < runner_up.rank_key[step]:
+            return reason
+    return "Same weather risk and drive time as another route"

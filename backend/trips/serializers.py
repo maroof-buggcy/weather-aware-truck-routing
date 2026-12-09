@@ -4,21 +4,25 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from trips.risk import RiskLevel
+from trips.tomtom import EMPTY_TRUCK_LBS, ROUTE_OPTIONS
 
 # Forecasts reach ~15 days; two are kept for the drive and the heatmap.
 LATEST_DEPARTURE_DAYS = 13
+LEGAL_GROSS_LBS = 80_000
+MAX_LOAD_LBS = LEGAL_GROSS_LBS - EMPTY_TRUCK_LBS
+MAX_CHECKPOINTS_PER_ROUTE = 400
 
 
-class TripPlanRequestLocationSerializer(serializers.Serializer):
+class LocationRequestSerializer(serializers.Serializer):
     latitude = serializers.FloatField(min_value=-90, max_value=90)
     longitude = serializers.FloatField(min_value=-180, max_value=180)
 
 
 class TripPlanRequestSerializer(serializers.Serializer):
-    origin = TripPlanRequestLocationSerializer()
-    destination = TripPlanRequestLocationSerializer()
+    origin = LocationRequestSerializer()
+    destination = LocationRequestSerializer()
     departure = serializers.DateTimeField()
-    load_lbs = serializers.IntegerField(min_value=1, max_value=80_000)
+    load_lbs = serializers.IntegerField(min_value=1, max_value=MAX_LOAD_LBS)
     every_miles = serializers.ChoiceField(choices=[10, 25, 50], default=25)
 
     def validate_departure(self, departure):
@@ -32,23 +36,21 @@ class TripPlanRequestSerializer(serializers.Serializer):
         return data
 
 
+class HeatmapRequestRouteSerializer(serializers.Serializer):
+    checkpoints = LocationRequestSerializer(
+        many=True, min_length=2, max_length=MAX_CHECKPOINTS_PER_ROUTE
+    )
+
+
 class HeatmapRequestSerializer(serializers.Serializer):
-    south = serializers.FloatField(min_value=-90, max_value=90)
-    west = serializers.FloatField(min_value=-180, max_value=180)
-    north = serializers.FloatField(min_value=-90, max_value=90)
-    east = serializers.FloatField(min_value=-180, max_value=180)
+    routes = HeatmapRequestRouteSerializer(
+        many=True, min_length=1, max_length=ROUTE_OPTIONS
+    )
     departure = serializers.DateTimeField()
-    load_lbs = serializers.IntegerField(min_value=1, max_value=80_000)
+    load_lbs = serializers.IntegerField(min_value=1, max_value=MAX_LOAD_LBS)
 
     def validate_departure(self, departure):
         return check_departure(departure)
-
-    def validate(self, data):
-        if data["north"] <= data["south"] or data["east"] <= data["west"]:
-            raise serializers.ValidationError(
-                "North must be above south and east must be right of west."
-            )
-        return data
 
 
 class PlaceSearchRequestSerializer(serializers.Serializer):
@@ -91,6 +93,7 @@ class TripPlanResponseCheckpointSerializer(serializers.Serializer):
 
 class TripPlanResponseRouteSerializer(serializers.Serializer):
     recommended = serializers.BooleanField()
+    recommendation_reason = serializers.CharField(allow_null=True)
     travel_advised = serializers.BooleanField(source="risk.travel_advised")
     distance_miles = serializers.SerializerMethodField()
     duration_seconds = serializers.IntegerField(source="risk.duration_seconds")
@@ -128,6 +131,8 @@ class HeatmapResponseCellSerializer(serializers.Serializer):
 
 class HeatmapResponseSerializer(serializers.Serializer):
     hours = serializers.ListField(child=serializers.DateTimeField())
+    latitude_step = serializers.FloatField()
+    longitude_step = serializers.FloatField()
     cells = HeatmapResponseCellSerializer(many=True)
 
 

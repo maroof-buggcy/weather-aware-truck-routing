@@ -14,6 +14,7 @@ from trips.risk import (
     Weather,
     assess_risk,
     recommend,
+    recommendation_reason,
     score_route,
 )
 from trips.routes import Location, Route, RoutePoint, place_checkpoints
@@ -50,6 +51,7 @@ class PlannedRoute:
     risk: RouteRisk
     arrival: datetime
     recommended: bool
+    recommendation_reason: str | None
 
 
 class TripPlanner:
@@ -77,16 +79,19 @@ class TripPlanner:
         for route, checkpoints in zip(routes, checkpoints_per_route):
             risks.append(score_route(stretches(checkpoints), route.duration_seconds))
         best = recommend(risks)
+        reason = recommendation_reason(best, risks)
 
         planned = []
         for route, checkpoints, risk in zip(routes, checkpoints_per_route, risks):
+            is_best = risk is best
             planned.append(
                 PlannedRoute(
                     points=route.points,
                     checkpoints=checkpoints,
                     risk=risk,
                     arrival=departure + timedelta(seconds=route.duration_seconds),
-                    recommended=risk is best,
+                    recommended=is_best,
+                    recommendation_reason=reason if is_best else None,
                 )
             )
         return planned

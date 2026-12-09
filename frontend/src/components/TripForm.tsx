@@ -15,8 +15,14 @@ import type {
 
 // Must match the backend serializers.
 const LATEST_DEPARTURE_DAYS = 13;
-const MAX_LOAD_LBS = 80_000;
+const MAX_LOAD_LBS = 45_000;
 const CHECKPOINT_SPACINGS = [10, 25, 50];
+const PICK_FROM_LIST = 'Pick a place from the list.';
+
+type DepartureLimits = {
+    earliest: string;
+    latest: string;
+};
 
 type TripFormProps = {
     isLoading: boolean;
@@ -35,7 +41,7 @@ export function TripForm({ isLoading, error, onSubmit }: TripFormProps) {
     );
     const [loadLbs, setLoadLbs] = useState('30000');
     const [everyMiles, setEveryMiles] = useState(25);
-    const [placeNotPicked, setPlaceNotPicked] = useState(false);
+    const [triedToSubmit, setTriedToSubmit] = useState(false);
     const [departureLimits] = useState(() => ({
         earliest: toDateTimeInputValue(new Date()),
         latest: toDateTimeInputValue(daysFromNow(LATEST_DEPARTURE_DAYS)),
@@ -43,11 +49,15 @@ export function TripForm({ isLoading, error, onSubmit }: TripFormProps) {
 
     function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (!origin || !destination) {
-            setPlaceNotPicked(true);
+        setTriedToSubmit(true);
+        if (
+            !origin ||
+            !destination ||
+            checkLoad(loadLbs) ||
+            checkDeparture(departure, departureLimits)
+        ) {
             return;
         }
-        setPlaceNotPicked(false);
         onSubmit(
             {
                 origin: {
@@ -66,8 +76,15 @@ export function TripForm({ isLoading, error, onSubmit }: TripFormProps) {
         );
     }
 
-    const fieldErrors = error?.fieldErrors;
-    const pickFromList = 'Pick a place from the list.';
+    const serverErrors = error?.fieldErrors;
+    const errors = {
+        origin: triedToSubmit && !origin ? PICK_FROM_LIST : undefined,
+        destination: triedToSubmit && !destination ? PICK_FROM_LIST : undefined,
+        departure:
+            checkDeparture(departure, departureLimits) ??
+            firstFieldError(serverErrors, 'departure'),
+        load: checkLoad(loadLbs) ?? firstFieldError(serverErrors, 'load_lbs'),
+    };
 
     return (
         <Stack component="form" spacing={1} onSubmit={handleSubmit}>
@@ -75,15 +92,13 @@ export function TripForm({ isLoading, error, onSubmit }: TripFormProps) {
                 label="From"
                 value={origin}
                 onChange={setOrigin}
-                error={placeNotPicked && !origin ? pickFromList : undefined}
+                error={errors.origin}
             />
             <PlaceSearch
                 label="To"
                 value={destination}
                 onChange={setDestination}
-                error={
-                    placeNotPicked && !destination ? pickFromList : undefined
-                }
+                error={errors.destination}
             />
             <TextField
                 label="Departure"
@@ -91,8 +106,8 @@ export function TripForm({ isLoading, error, onSubmit }: TripFormProps) {
                 required
                 value={departure}
                 onChange={(event) => setDeparture(event.target.value)}
-                error={Boolean(firstFieldError(fieldErrors, 'departure'))}
-                helperText={firstFieldError(fieldErrors, 'departure') ?? ' '}
+                error={Boolean(errors.departure)}
+                helperText={errors.departure ?? ' '}
                 slotProps={{
                     inputLabel: { shrink: true },
                     htmlInput: {
@@ -103,18 +118,14 @@ export function TripForm({ isLoading, error, onSubmit }: TripFormProps) {
             />
             <TextField
                 label="Load weight (lb)"
-                type="number"
                 required
                 value={loadLbs}
-                onChange={(event) => setLoadLbs(event.target.value)}
-                error={Boolean(firstFieldError(fieldErrors, 'load_lbs'))}
-                helperText={
-                    firstFieldError(fieldErrors, 'load_lbs') ??
-                    'Cargo only, without the truck'
+                onChange={(event) =>
+                    setLoadLbs(event.target.value.replace(/[^0-9]/g, ''))
                 }
-                slotProps={{
-                    htmlInput: { min: 1, max: MAX_LOAD_LBS, step: 1 },
-                }}
+                error={Boolean(errors.load)}
+                helperText={errors.load ?? 'Cargo only, without the truck'}
+                slotProps={{ htmlInput: { inputMode: 'numeric' } }}
             />
             <TextField
                 select
@@ -142,4 +153,22 @@ export function TripForm({ isLoading, error, onSubmit }: TripFormProps) {
             </Button>
         </Stack>
     );
+}
+
+function checkLoad(loadLbs: string): string | undefined {
+    const pounds = Number(loadLbs);
+    if (loadLbs === '' || pounds < 1 || pounds > MAX_LOAD_LBS) {
+        return `Enter a load from 1 to ${MAX_LOAD_LBS.toLocaleString('en-US')} lb.`;
+    }
+    return undefined;
+}
+
+function checkDeparture(
+    departure: string,
+    limits: DepartureLimits,
+): string | undefined {
+    if (departure < limits.earliest || departure > limits.latest) {
+        return `Pick a time from now to ${LATEST_DEPARTURE_DAYS} days ahead.`;
+    }
+    return undefined;
 }

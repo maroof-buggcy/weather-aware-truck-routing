@@ -47,4 +47,9 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [],
     "UNAUTHENTICATED_USER": None,
     "EXCEPTION_HANDLER": "trips.views.api_exception_handler",
+    "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
+    "DEFAULT_THROTTLE_RATES": {
+        "planning": os.environ.get("PLANNING_RATE", "60/hour"),
+        "places": os.environ.get("PLACE_SEARCH_RATE", "600/hour"),
+    },
 }

@@ -10,14 +10,14 @@ export type PlaceSearchResponseDTO = {
     places: PlaceSearchResponsePlaceDTO[];
 };
 
-export type TripPlanRequestLocationDTO = {
+export type LocationRequestDTO = {
     latitude: number;
     longitude: number;
 };
 
 export type TripPlanRequestDTO = {
-    origin: TripPlanRequestLocationDTO;
-    destination: TripPlanRequestLocationDTO;
+    origin: LocationRequestDTO;
+    destination: LocationRequestDTO;
     departure: string;
     load_lbs: number;
     every_miles: number;
@@ -37,6 +37,7 @@ export type TripPlanResponseCheckpointDTO = {
 
 export type TripPlanResponseRouteDTO = {
     recommended: boolean;
+    recommendation_reason: string | null;
     travel_advised: boolean;
     distance_miles: number;
     duration_seconds: number;
@@ -50,11 +51,12 @@ export type TripPlanResponseDTO = {
     routes: TripPlanResponseRouteDTO[];
 };
 
+export type HeatmapRequestRouteDTO = {
+    checkpoints: LocationRequestDTO[];
+};
+
 export type HeatmapRequestDTO = {
-    south: number;
-    west: number;
-    north: number;
-    east: number;
+    routes: HeatmapRequestRouteDTO[];
     departure: string;
     load_lbs: number;
 };
@@ -68,5 +70,7 @@ export type HeatmapResponseCellDTO = {
 
 export type HeatmapResponseDTO = {
     hours: string[];
+    latitude_step: number;
+    longitude_step: number;
     cells: HeatmapResponseCellDTO[];
 };

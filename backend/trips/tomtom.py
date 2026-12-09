@@ -15,6 +15,7 @@ ROUTE_URL = "https://api.tomtom.com/routing/1/calculateRoute/{origin}:{destinati
 SEARCH_URL = "https://api.tomtom.com/search/2/search/{query}.json"
 TIMEOUT_SECONDS = 15
 
+ROUTE_OPTIONS = 3
 EMPTY_TRUCK_LBS = 35_000
 TRUCK_TOP_SPEED_KMH = 105  # 65 mph
 KG_PER_LB = 0.45359237
@@ -56,7 +57,7 @@ class TomTomRouting:
             "vehicleMaxSpeed": TRUCK_TOP_SPEED_KMH,
             "departAt": departure.isoformat(),
             "traffic": "true",
-            "maxAlternatives": 2,
+            "maxAlternatives": ROUTE_OPTIONS - 1,
             "routeRepresentation": "polyline",
             "extendedRouteRepresentation": ["distance", "travelTime"],
         }

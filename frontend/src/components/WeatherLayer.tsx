@@ -48,30 +48,20 @@ function colorForHour(hour: number): ExpressionSpecification {
 
 // MapLibre stringifies arrays, so each hour gets its own property.
 function gridSquares(heatmap: HeatmapResponseDTO): FeatureCollection<Polygon> {
-    const cells = heatmap.cells;
-    const first = cells[0];
-    let latitudeStep = 0;
-    let longitudeStep = 0;
-    for (const cell of cells) {
-        if (!latitudeStep && cell.latitude !== first.latitude) {
-            latitudeStep = Math.abs(cell.latitude - first.latitude);
-        }
-        if (!longitudeStep && cell.longitude !== first.longitude) {
-            longitudeStep = Math.abs(cell.longitude - first.longitude);
-        }
-    }
+    const halfHeight = heatmap.latitude_step / 2;
+    const halfWidth = heatmap.longitude_step / 2;
 
     const features: Feature<Polygon>[] = [];
-    for (const cell of cells) {
+    for (const cell of heatmap.cells) {
         const properties: Record<string, number> = {};
         for (let hour = 0; hour < cell.risk_by_hour.length; hour++) {
             properties[`hour_${hour}`] = cell.risk_by_hour[hour];
         }
 
-        const south = cell.latitude - latitudeStep / 2;
-        const north = cell.latitude + latitudeStep / 2;
-        const west = cell.longitude - longitudeStep / 2;
-        const east = cell.longitude + longitudeStep / 2;
+        const south = cell.latitude - halfHeight;
+        const north = cell.latitude + halfHeight;
+        const west = cell.longitude - halfWidth;
+        const east = cell.longitude + halfWidth;
         features.push({
             type: 'Feature',
             properties,

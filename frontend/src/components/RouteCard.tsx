@@ -107,6 +107,14 @@ export function RouteCard({
                     <RiskBar milesByLevel={route.miles_by_level} />
                 </Box>
                 <WorstSpot route={route} />
+                {route.recommendation_reason && (
+                    <Typography
+                        variant="body2"
+                        sx={{ mt: 0.5, fontWeight: 700 }}
+                    >
+                        Why: {route.recommendation_reason}
+                    </Typography>
+                )}
             </Box>
         </ButtonBase>
     );

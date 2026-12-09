@@ -5,6 +5,8 @@ import Typography from '@mui/material/Typography';
 import { RouteCard } from '@/components/RouteCard';
 import type { TripPlanResponseRouteDTO } from '@/types/dto/trips';
 
+const ROUTE_OPTIONS = 3;
+
 type RouteListProps = {
     routes: TripPlanResponseRouteDTO[];
     destinationName: string;
@@ -24,6 +26,7 @@ export function RouteList({
     for (const route of routes) {
         if (route.travel_advised) {
             anyRouteAdvised = true;
+            break;
         }
     }
 
@@ -35,6 +38,13 @@ export function RouteList({
                     Every route has a stretch where trucks shouldn't travel. Try
                     a later departure.
                 </Alert>
+            )}
+            {routes.length < ROUTE_OPTIONS && (
+                <Typography variant="body2" color="text.secondary">
+                    Only {routes.length} truck{' '}
+                    {routes.length === 1 ? 'route' : 'routes'} found for this
+                    trip.
+                </Typography>
             )}
             {routes.map((route, index) => (
                 <RouteCard

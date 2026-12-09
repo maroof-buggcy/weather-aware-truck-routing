@@ -214,9 +214,9 @@ function CheckpointDetails({
                 <dt>Wind</dt>
                 <dd>{Math.round(checkpoint.wind_mph)} mph</dd>
                 <dt>Rain</dt>
-                <dd>{checkpoint.rain_in_per_hour} in/h</dd>
+                <dd>{checkpoint.rain_in_per_hour.toFixed(2)} in/hr</dd>
                 <dt>Snow</dt>
-                <dd>{checkpoint.snow_in_per_hour} in/h</dd>
+                <dd>{checkpoint.snow_in_per_hour.toFixed(1)} in/hr</dd>
             </Box>
             {checkpoint.reasons.map((reason) => (
                 <Typography key={reason} variant="body2">

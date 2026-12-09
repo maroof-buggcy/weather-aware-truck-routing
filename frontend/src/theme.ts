@@ -1,3 +1,4 @@
+import overpassFont from '@fontsource-variable/overpass/files/overpass-latin-wght-normal.woff2';
 import { createTheme } from '@mui/material/styles';
 
 export const colors = {
@@ -26,6 +27,16 @@ export const theme = createTheme({
     components: {
         MuiCssBaseline: {
             styleOverrides: {
+                // Overpass leaves more room under its letters than above, so text sat high.
+                '@font-face': {
+                    fontFamily: 'Overpass Variable',
+                    fontWeight: '100 900',
+                    fontDisplay: 'swap',
+                    src: `url(${overpassFont}) format('woff2')`,
+                    ascentOverride: '98%',
+                    descentOverride: '28%',
+                    lineGapOverride: '0%',
+                },
                 body: { fontVariantNumeric: 'tabular-nums' },
             },
         },

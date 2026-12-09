@@ -33,23 +33,26 @@ export async function searchPlaces(
 
 export function planTrip(
     trip: TripPlanRequestDTO,
+    signal: AbortSignal,
 ): Promise<TripPlanResponseDTO> {
     return request<TripPlanResponseDTO>('trip-plans/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(trip),
+        signal,
     });
 }
 
 export function fetchHeatmap(
-    area: HeatmapRequestDTO,
+    corridor: HeatmapRequestDTO,
     signal: AbortSignal,
 ): Promise<HeatmapResponseDTO> {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(area)) {
-        params.set(key, String(value));
-    }
-    return request<HeatmapResponseDTO>(`heatmap/?${params}`, { signal });
+    return request<HeatmapResponseDTO>('heatmap/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(corridor),
+        signal,
+    });
 }
 
 export function firstFieldError(

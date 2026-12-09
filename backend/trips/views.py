@@ -16,6 +16,8 @@ from trips.services import place_search, trip_planner, weather_provider
 
 
 class PlaceSearchView(APIView):
+    throttle_scope = "places"
+
     def get(self, request):
         serializer = PlaceSearchRequestSerializer(data=request.query_params)
         serializer.is_valid(raise_exception=True)
@@ -25,6 +27,8 @@ class PlaceSearchView(APIView):
 
 
 class TripPlanView(APIView):
+    throttle_scope = "planning"
+
     def post(self, request):
         serializer = TripPlanRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -41,17 +45,23 @@ class TripPlanView(APIView):
 
 
 class HeatmapView(APIView):
-    def get(self, request):
-        serializer = HeatmapRequestSerializer(data=request.query_params)
+    throttle_scope = "planning"
+
+    def post(self, request):
+        serializer = HeatmapRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
+        routes = []
+        for route in data["routes"]:
+            checkpoints = []
+            for checkpoint in route["checkpoints"]:
+                checkpoints.append(Location(**checkpoint))
+            routes.append(checkpoints)
+
         heatmap = build_heatmap(
             weather_provider(),
-            south=data["south"],
-            west=data["west"],
-            north=data["north"],
-            east=data["east"],
+            routes=routes,
             departure=data["departure"],
             load_lbs=data["load_lbs"],
         )

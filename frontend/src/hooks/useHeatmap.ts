@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 
 import { ApiError, fetchHeatmap } from '@/lib/api';
-import { areaOfRoutes } from '@/lib/geo';
 import type {
+    HeatmapRequestRouteDTO,
     HeatmapResponseDTO,
     TripPlanRequestDTO,
     TripPlanResponseDTO,
@@ -26,9 +26,19 @@ export function useHeatmap() {
         setError(null);
         setIsLoading(true);
         try {
-            const area = areaOfRoutes(plan.routes);
+            const routes: HeatmapRequestRouteDTO[] = [];
+            for (const route of plan.routes) {
+                const checkpoints = [];
+                for (const checkpoint of route.checkpoints) {
+                    checkpoints.push({
+                        latitude: checkpoint.latitude,
+                        longitude: checkpoint.longitude,
+                    });
+                }
+                routes.push({ checkpoints });
+            }
             const result = await fetchHeatmap(
-                { ...area, departure: trip.departure, load_lbs: trip.load_lbs },
+                { routes, departure: trip.departure, load_lbs: trip.load_lbs },
                 controller.signal,
             );
             setHeatmap(result);
