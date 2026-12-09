@@ -109,3 +109,56 @@ def assess_risk(weather: Weather, load_lbs: int) -> RiskAssessment:
 
     return RiskAssessment(level=worst, reasons=tuple(reasons))
 
+
+@dataclass(frozen=True)
+class RouteRisk:
+    duration_seconds: int
+    miles_by_level: dict[RiskLevel, float]
+
+    def miles_at(self, level: RiskLevel) -> float:
+        return self.miles_by_level.get(level, 0.0)
+
+    @property
+    def total_miles(self) -> float:
+        return sum(self.miles_by_level.values())
+
+    @property
+    def average_risk(self) -> float:
+        if self.total_miles == 0:
+            return 0.0
+        weighted_total = 0.0
+        for level, miles in self.miles_by_level.items():
+            weighted_total += level * miles
+        return weighted_total / self.total_miles
+
+    @property
+    def travel_advised(self) -> bool:
+        return self.miles_at(RiskLevel.NO_TRAVEL) == 0
+
+    @property
+    def rank_key(self) -> tuple[float, float, float, float, int]:
+        # Rounded so a few feet of difference doesn't decide between two routes.
+        return (
+            round(self.miles_at(RiskLevel.NO_TRAVEL), 1),
+            round(self.miles_at(RiskLevel.SEVERE), 1),
+            round(self.miles_at(RiskLevel.HIGH), 1),
+            round(self.average_risk, 2),
+            self.duration_seconds,
+        )
+
+
+def score_route(
+    segments: list[tuple[float, RiskLevel]], duration_seconds: int
+) -> RouteRisk:
+    miles_by_level: dict[RiskLevel, float] = {}
+    for miles, level in segments:
+        miles_by_level[level] = miles_by_level.get(level, 0.0) + miles
+    return RouteRisk(duration_seconds, miles_by_level)
+
+
+def recommend(routes: list[RouteRisk]) -> RouteRisk:
+    best = routes[0]
+    for route in routes[1:]:
+        if route.rank_key < best.rank_key:
+            best = route
+    return best
