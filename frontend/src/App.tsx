@@ -39,8 +39,8 @@ export function App() {
             forecast.loadHeatmap(newPlan, trip);
         }
     }
-    // The slider stays smooth while the map catches up.
     const shownHour = useDeferredValue(hour);
+    const shownPlan = isLoading ? null : plan;
 
     return (
         <Box
@@ -78,9 +78,9 @@ export function App() {
                         onSubmit={handleSubmit}
                     />
                     {isLoading && <Planning />}
-                    {!isLoading && plan && (
+                    {shownPlan && (
                         <RouteList
-                            routes={plan.routes}
+                            routes={shownPlan.routes}
                             destinationName={destinationName}
                             selectedIndex={selectedIndex}
                             onSelect={selectRoute}
@@ -99,14 +99,14 @@ export function App() {
             >
                 <Suspense fallback={<MapLoading />}>
                     <RouteMap
-                        routes={plan?.routes ?? []}
+                        routes={shownPlan?.routes ?? []}
                         selectedIndex={selectedIndex}
                         previewIndex={previewIndex}
-                        heatmap={forecast.heatmap}
+                        heatmap={shownPlan ? forecast.heatmap : null}
                         hour={shownHour}
                     />
                 </Suspense>
-                {plan && (
+                {shownPlan && (
                     <ForecastPanel
                         heatmap={forecast.heatmap}
                         isLoading={forecast.isLoading}

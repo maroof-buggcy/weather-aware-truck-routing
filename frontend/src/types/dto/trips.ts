@@ -36,10 +36,11 @@ export type TripPlanResponseCheckpointDTO = {
     snow_in_per_hour: number;
 };
 
+// A stretch runs from path[first_point] to path[last_point].
 export type TripPlanResponseStretchDTO = {
-    from_mile: number;
-    to_mile: number;
     level: RiskLevelDTO;
+    first_point: number;
+    last_point: number;
 };
 
 export type TripPlanResponseRouteDTO = {

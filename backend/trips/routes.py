@@ -116,6 +116,26 @@ def simplify_path(points: list[RoutePoint], tolerance_miles: float) -> list[Rout
     return simplified
 
 
+def path_with_checkpoints(
+    road: list[RoutePoint], checkpoints: list[RoutePoint]
+) -> tuple[list[RoutePoint], list[int]]:
+    # Checkpoints go into the drawn line, so each stretch can be coloured exactly.
+    path = []
+    checkpoint_indexes = []
+    next_point = 0
+    for checkpoint in checkpoints:
+        while (
+            next_point < len(road)
+            and road[next_point].miles_from_start <= checkpoint.miles_from_start
+        ):
+            path.append(road[next_point])
+            next_point += 1
+        checkpoint_indexes.append(len(path))
+        path.append(checkpoint)
+    path.extend(road[next_point:])
+    return path, checkpoint_indexes
+
+
 def furthest_from_chord(
     xs: list[float], ys: list[float], first: int, last: int, tolerance_squared: float
 ) -> int | None:
