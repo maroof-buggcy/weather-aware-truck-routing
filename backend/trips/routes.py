@@ -59,9 +59,7 @@ def point_between(before: RoutePoint, after: RoutePoint, miles: float) -> RouteP
         latitude=part_way(before.latitude, after.latitude, share),
         longitude=part_way(before.longitude, after.longitude, share),
         miles_from_start=miles,
-        seconds_from_start=part_way(
-            before.seconds_from_start, after.seconds_from_start, share
-        ),
+        seconds_from_start=part_way(before.seconds_from_start, after.seconds_from_start, share),
     )
 
 
@@ -78,8 +76,6 @@ def miles_between(start: Location, end: Location) -> float:
 
     chord = (
         math.sin(latitude_change / 2) ** 2
-        + math.cos(start_latitude)
-        * math.cos(end_latitude)
-        * math.sin(longitude_change / 2) ** 2
+        + math.cos(start_latitude) * math.cos(end_latitude) * math.sin(longitude_change / 2) ** 2
     )
     return 2 * EARTH_RADIUS_MILES * math.asin(math.sqrt(chord))

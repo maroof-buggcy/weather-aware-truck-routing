@@ -1,6 +1,7 @@
 import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import pairwise
 
 from trips.risk import RiskLevel, assess_risk
 from trips.routes import Location, part_way
@@ -74,7 +75,7 @@ def corridor_cells(
 ) -> list[Location]:
     touched = set()
     for route in routes:
-        for start, end in zip(route, route[1:]):
+        for start, end in pairwise(route):
             for location in points_along(start, end, latitude_step, longitude_step):
                 row = round(location.latitude / latitude_step)
                 column = round(location.longitude / longitude_step)

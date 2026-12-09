@@ -9,6 +9,6 @@ export default defineConfig({
         alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
     },
     server: {
-        proxy: { '/api': 'http://backend:8000' },
+        proxy: { '/api': process.env.API_URL ?? 'http://backend:8000' },
     },
 });

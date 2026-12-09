@@ -7,9 +7,7 @@ from trips.risk import (
 )
 
 
-def route(
-    *, no_travel=0.0, severe=0.0, high=0.0, moderate=0.0, low=100.0, minutes=60
-) -> RouteRisk:
+def route(*, no_travel=0.0, severe=0.0, high=0.0, moderate=0.0, low=100.0, minutes=60) -> RouteRisk:
     return RouteRisk(
         duration_seconds=minutes * 60,
         miles_by_level={
@@ -98,9 +96,7 @@ def test_reason_names_the_step_that_decided():
     )
     assert reason_for([route(severe=20), route(severe=5)]) == "Fewest severe-weather miles"
     assert reason_for([route(high=20), route(high=5)]) == "Fewest high-risk miles"
-    assert reason_for([route(moderate=40), route(moderate=15)]) == (
-        "Lowest average weather risk"
-    )
+    assert reason_for([route(moderate=40), route(moderate=15)]) == ("Lowest average weather risk")
     assert reason_for([route(minutes=90), route(minutes=60)]) == (
         "Same weather risk, shortest drive"
     )

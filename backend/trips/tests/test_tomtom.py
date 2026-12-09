@@ -53,9 +53,7 @@ def fake_get(status_code, body, captured=None):
 
 def plan(monkeypatch, get, load_lbs=30_000):
     monkeypatch.setattr(tomtom.requests, "get", get)
-    return TomTomRouting("test-key").truck_routes(
-        CHICAGO, INDIANAPOLIS, DEPARTURE, load_lbs
-    )
+    return TomTomRouting("test-key").truck_routes(CHICAGO, INDIANAPOLIS, DEPARTURE, load_lbs)
 
 
 def test_points_between_reported_ones_are_filled_by_road_distance():

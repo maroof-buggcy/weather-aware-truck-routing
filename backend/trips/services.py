@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import pairwise
 from typing import Protocol
 
 from django.conf import settings
@@ -140,7 +141,7 @@ class TripPlanner:
 def stretches(checkpoints: list[Checkpoint]) -> list[tuple[float, RiskLevel]]:
     # A stretch takes the worse of its two ends.
     result = []
-    for start, end in zip(checkpoints, checkpoints[1:]):
+    for start, end in pairwise(checkpoints):
         miles = end.miles_from_start - start.miles_from_start
         result.append((miles, max(start.risk.level, end.risk.level)))
     return result

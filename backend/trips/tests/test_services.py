@@ -77,9 +77,7 @@ def test_a_stretch_takes_the_worse_of_its_two_ends():
 def test_the_calmer_route_is_recommended_even_when_slower():
     stormy_but_fast = straight_route(100, 2)
     calm_but_slow = straight_route(120, 3, longitude=-89.0)
-    planned = plan(
-        [stormy_but_fast, calm_but_slow], FakeWeather(storm_latitudes={40.5})
-    )
+    planned = plan([stormy_but_fast, calm_but_slow], FakeWeather(storm_latitudes={40.5}))
     assert [route.recommended for route in planned] == [False, True]
 
 

@@ -4,15 +4,9 @@ from trips.routes import RoutePoint, place_checkpoints
 
 # A straight 100-mile road heading north, driven at 60 mph.
 HUNDRED_MILE_ROUTE = [
-    RoutePoint(
-        latitude=40.0, longitude=-90.0, miles_from_start=0, seconds_from_start=0
-    ),
-    RoutePoint(
-        latitude=40.4, longitude=-90.0, miles_from_start=40, seconds_from_start=2400
-    ),
-    RoutePoint(
-        latitude=41.0, longitude=-90.0, miles_from_start=100, seconds_from_start=6000
-    ),
+    RoutePoint(latitude=40.0, longitude=-90.0, miles_from_start=0, seconds_from_start=0),
+    RoutePoint(latitude=40.4, longitude=-90.0, miles_from_start=40, seconds_from_start=2400),
+    RoutePoint(latitude=41.0, longitude=-90.0, miles_from_start=100, seconds_from_start=6000),
 ]
 
 

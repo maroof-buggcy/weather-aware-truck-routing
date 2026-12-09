@@ -1,0 +1,125 @@
+# Weather Aware Truck Routing
+
+A web app that helps a truck driver pick the safest route. It compares up to three truck routes by the weather the truck will drive into, its load and the travel time, and recommends one. The backend is Django with Django REST Framework and the frontend is React with TypeScript and Material UI.
+
+![Truck routes from Seattle to Spokane with the weather heatmap](docs/screenshot.jpg)
+
+## How to run it
+
+You only need Docker and a free TomTom API key from https://developer.tomtom.com.
+
+```bash
+cp .env.example .env
+```
+
+Put your key in `TOMTOM_API_KEY` and any long random text in `DJANGO_SECRET_KEY`. Then start the app:
+
+```bash
+docker compose up
+```
+
+Website: http://localhost:5173
+API: http://localhost:8000/api/v1
+
+To run the tests and code checks:
+
+```bash
+docker compose run --rm backend sh -c "pip install -r requirements-dev.txt && pytest"
+docker compose run --rm frontend sh -c "npm ci && npm run check"
+```
+
+GitHub Actions runs the same checks, plus Ruff on the backend, on every push and pull request.
+
+### Without Docker
+
+You need Python 3.15 and Node 26. Run these from the project folder in two separate terminals, one for the API and one for the website. The API reads the same `.env` values, so export them in its terminal first.
+
+```bash
+cd backend && pip install -r requirements.txt && python manage.py runserver 8000
+```
+
+```bash
+cd frontend && npm ci && API_URL=http://localhost:8000 npm run dev
+```
+
+## How it works
+
+1. The driver picks where from and where to, the departure time, the load and how often to check the weather (every 10, 25 or 50 miles).
+2. TomTom returns up to three truck routes. The truck weight and a top speed of 65 mph are sent with the request, so the routes and times are made for a truck.
+3. Checkpoints are placed along each road at the chosen spacing, plus the start and the end. Each checkpoint gets the time the truck reaches it, taken from TomTom's travel times.
+4. Open-Meteo gives the hourly forecast for every checkpoint at that time. All checkpoints of all routes go in one batched lookup.
+5. Each checkpoint gets a risk level from the wind, rain and snow rules and the load rules in the brief. The worst one counts.
+6. The road between two checkpoints takes the worse level of its two ends. This gives the miles at each level for every route.
+7. Routes are ranked in the brief's order: fewest severe miles, then fewest high miles, then lowest average risk, then shortest travel time. The recommended card says which step decided it.
+8. After the routes are shown, the app loads a weather heatmap for the next 48 hours around the roads. The slider and the Play button move through the hours.
+
+## Design decisions
+
+* **The ranking is the brief's, with one rule in front.** A route with a No Travel stretch is never recommended over a route without one. When every route has one, the page says so and suggests a later departure.
+* **Average risk is per mile.** Each mile counts its level from 0 (low) to 4 (no travel), and the total is divided by the route's miles.
+* **The heatmap follows the roads.** The trip is split into about 12 squares across, and only the squares the roads pass through, plus one ring around them, get a forecast. Squares sit on a 0.25 degree grid, so nearby trips ask for the same points and share the cache.
+* **The map does as little work as it can.** The map code loads after the form. Route shapes and heatmap squares are sent to the map once per trip. Selecting a route, hovering a card or moving the slider only changes colour rules, so each of these shows up within one frame.
+* **No database.** Nothing needs to be saved, so the API only keeps a cache in memory. Forecasts are cached for 30 minutes and place searches for a day.
+
+## Assumptions
+
+* **Load weight is cargo only.** Routing adds 35,000 lb for an empty truck. The cargo limit is 45,000 lb, so the whole truck stays within the 80,000 lb US limit.
+* **A value on a shared boundary takes the higher level.** Rain of exactly 0.25 in/hr is High. The brief's top rain and snow bands are strict, so 1.00 in/hr of rain is Severe and anything above is No Travel.
+* **Severe miles include No Travel miles** when routes are compared.
+* **Tiny differences don't decide.** Miles are compared to 0.1 mile and average risk to 0.01.
+* **Rain is rain plus showers** from Open-Meteo.
+* **The heatmap hours start at the departure hour**, not at the current time.
+* **Departure can be from now to 13 days ahead**, while a forecast exists for the whole trip and heatmap.
+* **Places are in the United States.**
+
+## API
+
+Base URL: `http://localhost:8000/api/v1`
+
+| Method | Endpoint | Payload | Response |
+| --- | --- | --- | --- |
+| GET | `/places/?query=chicago` | None | `places` with `name`, `latitude` and `longitude` |
+| POST | `/trip-plans/` | `{"origin": {"latitude": 34.05, "longitude": -118.24}, "destination": {"latitude": 41.88, "longitude": -87.63}, "departure": "2026-12-10T09:00:00Z", "load_lbs": 30000, "every_miles": 25}` | `routes`, each with `recommended`, `recommendation_reason`, `travel_advised`, `distance_miles`, `duration_seconds`, `arrival`, `miles_by_level`, `path` and `checkpoints` |
+| POST | `/heatmap/` | `{"routes": [{"checkpoints": [{"latitude": 34.05, "longitude": -118.24}, ...]}], "departure": "2026-12-10T09:00:00Z", "load_lbs": 30000}` | `hours`, `latitude_step`, `longitude_step` and `cells`, each with a `risk_by_hour` list from 0 (low) to 4 (no travel) |
+
+Invalid input returns 400 with the message under each field, for example `{"load_lbs": ["..."]}`. Other errors return `{"detail": "..."}`: 422 when no truck route connects the places, 429 when there are too many requests, and 502 when TomTom or Open-Meteo fails.
+
+## Security
+
+* The TomTom key stays on the server. The browser only talks to this API.
+* Every request is checked: coordinates in range, origin and destination different, load from 1 to 45,000 lb, spacing of 10, 25 or 50 miles, departure from now to 13 days ahead, at most 3 routes and 400 checkpoints per route for the heatmap.
+* When TomTom or Open-Meteo fails, the client gets a short message and the log gets the details.
+* Each visitor can plan 30 trips an hour (60 planning requests, since a trip and its heatmap are two) and run 600 place searches an hour. The limits can be changed with `PLANNING_RATE` and `PLACE_SEARCH_RATE`.
+* Nothing about the user is stored.
+* The font is served from the app itself, not from Google Fonts.
+
+## Project layout
+
+* `backend/trips/risk.py`: risk levels, the brief's rules and the route ranking
+* `backend/trips/routes.py`: checkpoints along a road and distances
+* `backend/trips/services.py`: the trip planner that ties routing, weather and risk together
+* `backend/trips/heatmap.py`: the squares around the roads and their hourly risk
+* `backend/trips/tomtom.py`, `backend/trips/open_meteo.py`: the outside services
+* `backend/trips/serializers.py`, `backend/trips/views.py`: request checks, response shapes and endpoints
+* `frontend/src/components`: the form, route cards, map, heatmap layer and forecast slider
+* `frontend/src/hooks`: loading the trip plan and the heatmap, cancelling old requests
+* `frontend/src/lib/api.ts`: every API call
+* `frontend/src/types/dto/trips.ts`: response and request types, named after the backend serializers
+
+## Limitations
+
+* **Open-Meteo's free plan allows 600 location lookups a minute and 10,000 a day.** A long trip checked every 10 miles can pass the minute limit, and then the heatmap fails with a 502. A paid Open-Meteo key, or a coarser weather grid, would fix it.
+* **Average risk per mile can favour a long calm detour.** From Los Angeles to Chicago the app picks a 2,585 mile route over a 2,158 mile one because the shorter one has some windy miles. This is the brief's order. A real product might cap how much extra time a safer route may cost.
+* **TomTom sometimes finds only one or two routes.** The page then says how many it found.
+* **The cache and the rate limits live in memory**, so they only work for one server process. More servers would need Redis.
+* **The rate limit is per IP address**, so people behind one office network share it.
+* **A cancelled request still finishes on the server.** Only the browser stops waiting.
+
+## Production
+
+This setup is for development. It runs Django's development server and the Vite dev server with the code mounted from your disk. In production I would:
+
+* Run Django with Gunicorn from an image that has the code built in.
+* Build the frontend with `npm run build` and serve it from the same domain as the API, so no CORS setup is needed.
+* Turn on gzip, because a long trip's route shapes are over a megabyte of JSON.
+* Move the cache and rate limits to Redis.

@@ -1,6 +1,7 @@
 import logging
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import pairwise
 from urllib.parse import quote
 
 import requests
@@ -156,7 +157,7 @@ def read_route(route_data: dict) -> Route:
     # TomTom times only some points; the rest are filled in by distance.
     progress = route_data["progress"]
     points = []
-    for start, end in zip(progress, progress[1:]):
+    for start, end in pairwise(progress):
         points.extend(points_between(locations, start, end))
 
     last = progress[-1]

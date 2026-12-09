@@ -75,9 +75,7 @@ def test_reads_wind_rain_and_snow(server, weather):
 def test_uses_the_nearest_hour(server, weather):
     before_half_past = NOON + timedelta(minutes=29)
     after_half_past = NOON + timedelta(minutes=31)
-    results = weather.weather_at(
-        [(CHICAGO, before_half_past), (CHICAGO, after_half_past)]
-    )
+    results = weather.weather_at([(CHICAGO, before_half_past), (CHICAGO, after_half_past)])
     assert [result.wind_mph for result in results] == [22, 23]
 
 

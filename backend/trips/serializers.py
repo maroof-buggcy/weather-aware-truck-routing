@@ -30,9 +30,7 @@ class TripPlanRequestSerializer(serializers.Serializer):
 
     def validate(self, data):
         if data["origin"] == data["destination"]:
-            raise serializers.ValidationError(
-                "Origin and destination must be different places."
-            )
+            raise serializers.ValidationError("Origin and destination must be different places.")
         return data
 
 
@@ -43,9 +41,7 @@ class HeatmapRequestRouteSerializer(serializers.Serializer):
 
 
 class HeatmapRequestSerializer(serializers.Serializer):
-    routes = HeatmapRequestRouteSerializer(
-        many=True, min_length=1, max_length=ROUTE_OPTIONS
-    )
+    routes = HeatmapRequestRouteSerializer(many=True, min_length=1, max_length=ROUTE_OPTIONS)
     departure = serializers.DateTimeField()
     load_lbs = serializers.IntegerField(min_value=1, max_value=MAX_LOAD_LBS)
 

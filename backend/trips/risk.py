@@ -97,8 +97,7 @@ def assess_risk(weather: Weather, load_lbs: int) -> RiskAssessment:
 
     worst = RiskLevel.LOW
     for _, level in checks:
-        if level > worst:
-            worst = level
+        worst = max(worst, level)
 
     reasons = []
     if worst > RiskLevel.LOW:
@@ -155,9 +154,7 @@ RANKING_REASONS = (
 )
 
 
-def score_route(
-    segments: list[tuple[float, RiskLevel]], duration_seconds: int
-) -> RouteRisk:
+def score_route(segments: list[tuple[float, RiskLevel]], duration_seconds: int) -> RouteRisk:
     miles_by_level: dict[RiskLevel, float] = {}
     for miles, level in segments:
         miles_by_level[level] = miles_by_level.get(level, 0.0) + miles
