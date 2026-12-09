@@ -69,7 +69,7 @@ class OpenMeteoWeather:
         params = {
             "latitude": ",".join(str(location.latitude) for location in locations),
             "longitude": ",".join(str(location.longitude) for location in locations),
-            "hourly": "wind_speed_10m,rain,showers,snowfall",
+            "hourly": "wind_speed_10m,wind_gusts_10m,rain,showers,snowfall",
             "wind_speed_unit": "mph",
             "precipitation_unit": "inch",
             "timezone": "GMT",
@@ -115,6 +115,7 @@ def read_forecast(location: Location, hourly: dict) -> dict[str, Weather]:
             wind_mph=hourly["wind_speed_10m"][index] or 0.0,
             rain_in_per_hour=rain,
             snow_in_per_hour=hourly["snowfall"][index] or 0.0,
+            gust_mph=hourly["wind_gusts_10m"][index] or 0.0,
         )
     return weather_by_key
 

@@ -15,7 +15,6 @@ from trips.risk import (
     Weather,
     assess_risk,
     recommend,
-    recommendation_reason,
     score_route,
 )
 from trips.routes import Location, Route, RoutePoint, place_checkpoints
@@ -46,9 +45,17 @@ class Checkpoint:
 
 
 @dataclass(frozen=True)
+class Stretch:
+    from_mile: float
+    to_mile: float
+    level: RiskLevel
+
+
+@dataclass(frozen=True)
 class PlannedRoute:
     points: list[RoutePoint]
     checkpoints: list[Checkpoint]
+    stretches: list[Stretch]
     risk: RouteRisk
     arrival: datetime
     recommended: bool
@@ -76,23 +83,30 @@ class TripPlanner:
             routes, departure, load_lbs, every_miles
         )
 
+        stretches_per_route = []
         risks = []
         for route, checkpoints in zip(routes, checkpoints_per_route):
-            risks.append(score_route(stretches(checkpoints), route.duration_seconds))
-        best = recommend(risks)
-        reason = recommendation_reason(best, risks)
+            route_stretches = stretches(checkpoints)
+            stretches_per_route.append(route_stretches)
+            segments = []
+            for stretch in route_stretches:
+                segments.append((stretch.to_mile - stretch.from_mile, stretch.level))
+            risks.append(score_route(segments, route.duration_seconds))
+        recommendation = recommend(risks)
 
         planned = []
-        for route, checkpoints, risk in zip(routes, checkpoints_per_route, risks):
-            is_best = risk is best
+        for index, route in enumerate(routes):
+            risk = risks[index]
+            is_best = risk is recommendation.route
             planned.append(
                 PlannedRoute(
                     points=route.points,
-                    checkpoints=checkpoints,
+                    checkpoints=checkpoints_per_route[index],
+                    stretches=stretches_per_route[index],
                     risk=risk,
                     arrival=departure + timedelta(seconds=route.duration_seconds),
                     recommended=is_best,
-                    recommendation_reason=reason if is_best else None,
+                    recommendation_reason=recommendation.reason if is_best else None,
                 )
             )
         return planned
@@ -137,12 +151,12 @@ class TripPlanner:
         return checkpoints_per_route
 
 
-def stretches(checkpoints: list[Checkpoint]) -> list[tuple[float, RiskLevel]]:
+def stretches(checkpoints: list[Checkpoint]) -> list[Stretch]:
     # A stretch takes the worse of its two ends.
     result = []
     for start, end in pairwise(checkpoints):
-        miles = end.miles_from_start - start.miles_from_start
-        result.append((miles, max(start.risk.level, end.risk.level)))
+        level = max(start.risk.level, end.risk.level)
+        result.append(Stretch(start.miles_from_start, end.miles_from_start, level))
     return result
 
 

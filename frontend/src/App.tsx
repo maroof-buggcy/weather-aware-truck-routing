@@ -1,6 +1,7 @@
 import { lazy, Suspense, useDeferredValue, useState } from 'react';
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
+import Skeleton from '@mui/material/Skeleton';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 
@@ -76,7 +77,8 @@ export function App() {
                         error={error}
                         onSubmit={handleSubmit}
                     />
-                    {plan && (
+                    {isLoading && <Planning />}
+                    {!isLoading && plan && (
                         <RouteList
                             routes={plan.routes}
                             destinationName={destinationName}
@@ -115,6 +117,20 @@ export function App() {
                 )}
             </Box>
         </Box>
+    );
+}
+
+function Planning() {
+    return (
+        <Stack spacing={1.5} aria-busy="true">
+            <Typography variant="body2" role="status">
+                Finding truck routes and checking the weather at every
+                checkpoint. Long trips take up to 20 seconds.
+            </Typography>
+            <Skeleton variant="rounded" height={150} />
+            <Skeleton variant="rounded" height={150} />
+            <Skeleton variant="rounded" height={150} />
+        </Stack>
     );
 }
 

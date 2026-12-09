@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import IntEnum
 
@@ -9,25 +10,14 @@ class RiskLevel(IntEnum):
     SEVERE = 3
     NO_TRAVEL = 4
 
-    @property
-    def label(self) -> str:
-        return RISK_LABELS[self]
-
-
-RISK_LABELS = {
-    RiskLevel.LOW: "Low",
-    RiskLevel.MODERATE: "Moderate",
-    RiskLevel.HIGH: "High",
-    RiskLevel.SEVERE: "Severe",
-    RiskLevel.NO_TRAVEL: "No Travel",
-}
-
 
 @dataclass(frozen=True)
 class Weather:
     wind_mph: float
     rain_in_per_hour: float
     snow_in_per_hour: float
+    # Shown to the driver only: the brief's rules use sustained wind.
+    gust_mph: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -103,7 +93,7 @@ def assess_risk(weather: Weather, load_lbs: int) -> RiskAssessment:
     if worst > RiskLevel.LOW:
         for description, level in checks:
             if level == worst:
-                reasons.append(f"{description}: {level.label}")
+                reasons.append(description)
 
     return RiskAssessment(level=worst, reasons=tuple(reasons))
 
@@ -133,25 +123,51 @@ class RouteRisk:
             weighted_miles += level * miles
         return weighted_miles / self.total_miles
 
-    @property
-    def rank_key(self) -> tuple[bool, float, float, float, int]:
-        # Brief's order, after ruling out no-travel routes.
-        return (
-            not self.travel_advised,
-            round(self.miles_at(RiskLevel.SEVERE) + self.miles_at(RiskLevel.NO_TRAVEL), 1),
-            round(self.miles_at(RiskLevel.HIGH), 1),
-            round(self.average_risk, 2),
-            self.duration_seconds,
-        )
+
+@dataclass(frozen=True)
+class RankingStep:
+    reason: str
+    value: Callable[[RouteRisk], float]
+    tie_within: float
+    unit: str
 
 
-RANKING_REASONS = (
-    "Avoids weather where trucks shouldn't travel",
-    "Fewest severe-weather miles",
-    "Fewest high-risk miles",
-    "Lowest average weather risk",
-    "Same weather risk, shortest drive",
+def blocked(route: RouteRisk) -> float:
+    if route.travel_advised:
+        return 0
+    return 1
+
+
+def severe_miles(route: RouteRisk) -> float:
+    return route.miles_at(RiskLevel.SEVERE) + route.miles_at(RiskLevel.NO_TRAVEL)
+
+
+def high_miles(route: RouteRisk) -> float:
+    return route.miles_at(RiskLevel.HIGH)
+
+
+def average_risk(route: RouteRisk) -> float:
+    return route.average_risk
+
+
+def drive_seconds(route: RouteRisk) -> float:
+    return route.duration_seconds
+
+
+# Brief's order after no-travel; close averages tie so calm detour miles can't win alone.
+RANKING_STEPS = (
+    RankingStep("Avoids weather where trucks shouldn't travel", blocked, 0, ""),
+    RankingStep("Fewest severe-weather miles", severe_miles, 0.1, "miles"),
+    RankingStep("Fewest high-risk miles", high_miles, 0.1, "miles"),
+    RankingStep("Lowest average weather risk", average_risk, 0.1, "risk"),
+    RankingStep("Same weather risk, shortest drive", drive_seconds, 0, "seconds"),
 )
+
+
+@dataclass(frozen=True)
+class Recommendation:
+    route: RouteRisk
+    reason: str
 
 
 def score_route(segments: list[tuple[float, RiskLevel]], duration_seconds: int) -> RouteRisk:
@@ -161,24 +177,46 @@ def score_route(segments: list[tuple[float, RiskLevel]], duration_seconds: int) 
     return RouteRisk(duration_seconds, miles_by_level)
 
 
-def recommend(routes: list[RouteRisk]) -> RouteRisk:
-    best = routes[0]
+def recommend(routes: list[RouteRisk]) -> Recommendation:
+    if len(routes) == 1:
+        return Recommendation(routes[0], "The only truck route found")
+
+    candidates = routes
+    for step in RANKING_STEPS:
+        best_value = lowest(step, candidates)
+        kept = []
+        dropped = []
+        for route in candidates:
+            gap = step.value(route) - best_value
+            if gap == 0 or gap < step.tie_within:
+                kept.append(route)
+            else:
+                dropped.append(route)
+        candidates = kept
+        if len(candidates) == 1:
+            reason = reason_text(step, best_value, lowest(step, dropped))
+            return Recommendation(candidates[0], reason)
+
+    return Recommendation(candidates[0], "Same weather risk and drive time as another route")
+
+
+def lowest(step: RankingStep, routes: list[RouteRisk]) -> float:
+    result = step.value(routes[0])
     for route in routes[1:]:
-        if route.rank_key < best.rank_key:
-            best = route
-    return best
+        result = min(result, step.value(route))
+    return result
 
 
-def recommendation_reason(best: RouteRisk, routes: list[RouteRisk]) -> str:
-    others = []
-    for route in routes:
-        if route is not best:
-            others.append(route)
-    if not others:
-        return "The only truck route found"
+def reason_text(step: RankingStep, best: float, runner_up: float) -> str:
+    if step.unit == "":
+        return step.reason
+    return f"{step.reason} ({describe(best, step.unit)} vs {describe(runner_up, step.unit)})"
 
-    runner_up = recommend(others)
-    for step, reason in enumerate(RANKING_REASONS):
-        if best.rank_key[step] < runner_up.rank_key[step]:
-            return reason
-    return "Same weather risk and drive time as another route"
+
+def describe(value: float, unit: str) -> str:
+    if unit == "miles":
+        return f"{round(value, 1):g} mi"
+    if unit == "risk":
+        return f"{value:.2f}"
+    minutes = round(value / 60)
+    return f"{minutes // 60} h {minutes % 60} min"

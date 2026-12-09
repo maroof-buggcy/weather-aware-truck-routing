@@ -13,7 +13,7 @@ export const RISK_LABELS: Record<RiskLevelDTO, string> = {
     moderate: 'Moderate',
     high: 'High',
     severe: 'Severe',
-    no_travel: 'No travel',
+    no_travel: 'No Travel',
 };
 
 export const RISK_COLORS: Record<RiskLevelDTO, string> = {

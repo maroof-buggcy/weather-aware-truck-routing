@@ -8,7 +8,8 @@ from trips.routes import Location, part_way
 from trips.services import WeatherProvider
 
 HOURS = 49  # the slider runs from hour 0 to hour 48
-CELLS_ACROSS = 12
+# Each cell costs one Open-Meteo lookup; checkpoints need the rest of the minute limit.
+MAX_CELLS = 150
 # Snapping to 0.25° lets nearby trips share cached forecasts.
 LATTICE_DEGREES = 0.25
 
@@ -33,15 +34,7 @@ def build_heatmap(
     departure: datetime,
     load_lbs: int,
 ) -> Heatmap:
-    latitudes = []
-    longitudes = []
-    for route in routes:
-        for location in route:
-            latitudes.append(location.latitude)
-            longitudes.append(location.longitude)
-    latitude_step = cell_step(latitudes)
-    longitude_step = cell_step(longitudes)
-    points = corridor_cells(routes, latitude_step, longitude_step)
+    latitude_step, longitude_step, points = corridor_within_budget(routes)
 
     first_hour = departure.replace(minute=0, second=0, microsecond=0)
     hours = []
@@ -64,10 +57,27 @@ def build_heatmap(
     return Heatmap(hours, latitude_step, longitude_step, cells)
 
 
-def cell_step(values: list[float]) -> float:
-    raw_step = (max(values) - min(values)) / CELLS_ACROSS
-    lattice_steps = max(1, math.ceil(raw_step / LATTICE_DEGREES))
-    return lattice_steps * LATTICE_DEGREES
+def corridor_within_budget(routes: list[list[Location]]) -> tuple[float, float, list[Location]]:
+    # Longitude degrees are shorter, so cells are widened to look square.
+    latitudes = []
+    for route in routes:
+        for location in route:
+            latitudes.append(location.latitude)
+    middle_latitude = (min(latitudes) + max(latitudes)) / 2
+    widen = 1 / math.cos(math.radians(middle_latitude))
+
+    multiple = 1
+    while True:
+        latitude_step = multiple * LATTICE_DEGREES
+        longitude_step = on_lattice(latitude_step * widen)
+        points = corridor_cells(routes, latitude_step, longitude_step)
+        if len(points) <= MAX_CELLS:
+            return latitude_step, longitude_step, points
+        multiple += 1
+
+
+def on_lattice(degrees: float) -> float:
+    return max(1, round(degrees / LATTICE_DEGREES)) * LATTICE_DEGREES
 
 
 def corridor_cells(

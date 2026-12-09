@@ -92,7 +92,7 @@ def test_heavy_load_raises_wind_risk():
 def test_worst_condition_wins():
     assessment = assess_risk(Weather(10, 0, 1.5), load_lbs=20_000)
     assert assessment.level == HIGH
-    assert assessment.reasons == ("Snow 1.5 in/hr: High",)
+    assert assessment.reasons == ("Snow 1.5 in/hr",)
 
 
 def test_calm_weather_has_no_reasons():
@@ -105,6 +105,6 @@ def test_reasons_list_every_factor_at_the_worst_level():
     assessment = assess_risk(Weather(50, 0.6, 0), load_lbs=20_000)
     assert assessment.level == SEVERE
     assert assessment.reasons == (
-        "Wind 50 mph: Severe",
-        "Rain 0.60 in/hr: Severe",
+        "Wind 50 mph",
+        "Rain 0.60 in/hr",
     )

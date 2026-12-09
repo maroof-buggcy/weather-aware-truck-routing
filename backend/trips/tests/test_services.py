@@ -85,7 +85,7 @@ def test_checkpoint_reasons_explain_the_risk():
     [route] = plan([straight_route(100, 2)], FakeWeather(storm_latitudes={40.5}))
     middle = route.checkpoints[2]
     assert middle.risk.level == RiskLevel.SEVERE
-    assert middle.risk.reasons == ("Wind 50 mph: Severe",)
+    assert middle.risk.reasons == ("Wind 50 mph",)
 
 
 def test_no_routes_means_no_route_found():

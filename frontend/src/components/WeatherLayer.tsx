@@ -14,6 +14,7 @@ type WeatherLayerProps = {
 export function WeatherLayer({ heatmap, hour }: WeatherLayerProps) {
     // Built once; the slider only swaps the colour rule.
     const squares = useMemo(() => gridSquares(heatmap), [heatmap]);
+    const level: ExpressionSpecification = ['get', `hour_${hour}`];
 
     return (
         <Source id="weather" type="geojson" data={squares}>
@@ -22,28 +23,25 @@ export function WeatherLayer({ heatmap, hour }: WeatherLayerProps) {
                 type="fill"
                 beforeId="route-edges"
                 paint={{
-                    'fill-color': colorForHour(hour),
-                    'fill-opacity': 0.4,
+                    'fill-color': [
+                        'match',
+                        level,
+                        1,
+                        RISK_COLORS.moderate,
+                        2,
+                        RISK_COLORS.high,
+                        3,
+                        RISK_COLORS.severe,
+                        4,
+                        RISK_COLORS.no_travel,
+                        RISK_COLORS.low,
+                    ],
+                    // Low risk stays faint so the covered corridor still shows.
+                    'fill-opacity': ['match', level, 0, 0.12, 0.4],
                 }}
             />
         </Source>
     );
-}
-
-function colorForHour(hour: number): ExpressionSpecification {
-    return [
-        'match',
-        ['get', `hour_${hour}`],
-        1,
-        RISK_COLORS.moderate,
-        2,
-        RISK_COLORS.high,
-        3,
-        RISK_COLORS.severe,
-        4,
-        RISK_COLORS.no_travel,
-        'rgba(0, 0, 0, 0)',
-    ];
 }
 
 // MapLibre stringifies arrays, so each hour gets its own property.

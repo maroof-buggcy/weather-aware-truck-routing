@@ -12,11 +12,18 @@ export type FieldErrors = Record<string, unknown>;
 export class ApiError extends Error {
     status: number;
     fieldErrors: FieldErrors;
+    retryAfterSeconds: number | null;
 
-    constructor(status: number, message: string, fieldErrors: FieldErrors) {
+    constructor(
+        status: number,
+        message: string,
+        fieldErrors: FieldErrors,
+        retryAfterSeconds: number | null,
+    ) {
         super(message);
         this.status = status;
         this.fieldErrors = fieldErrors;
+        this.retryAfterSeconds = retryAfterSeconds;
     }
 }
 
@@ -25,9 +32,11 @@ export async function searchPlaces(
     signal: AbortSignal,
 ): Promise<PlaceSearchResponsePlaceDTO[]> {
     const params = new URLSearchParams({ query });
-    const body = await request<PlaceSearchResponseDTO>(`places/?${params}`, {
-        signal,
-    });
+    const body = await request(
+        `places/?${params}`,
+        { signal },
+        isPlaceSearchResponse,
+    );
     return body.places;
 }
 
@@ -35,24 +44,14 @@ export function planTrip(
     trip: TripPlanRequestDTO,
     signal: AbortSignal,
 ): Promise<TripPlanResponseDTO> {
-    return request<TripPlanResponseDTO>('trip-plans/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(trip),
-        signal,
-    });
+    return request('trip-plans/', postJson(trip, signal), isTripPlanResponse);
 }
 
 export function fetchHeatmap(
     corridor: HeatmapRequestDTO,
     signal: AbortSignal,
 ): Promise<HeatmapResponseDTO> {
-    return request<HeatmapResponseDTO>('heatmap/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(corridor),
-        signal,
-    });
+    return request('heatmap/', postJson(corridor, signal), isHeatmapResponse);
 }
 
 export function firstFieldError(
@@ -66,7 +65,20 @@ export function firstFieldError(
     return undefined;
 }
 
-async function request<T>(path: string, options: RequestInit): Promise<T> {
+function postJson(body: unknown, signal: AbortSignal): RequestInit {
+    return {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal,
+    };
+}
+
+async function request<T>(
+    path: string,
+    options: RequestInit,
+    isExpected: (value: unknown) => value is T,
+): Promise<T> {
     let response: Response;
     try {
         response = await fetch(`/api/v1/${path}`, options);
@@ -74,10 +86,15 @@ async function request<T>(path: string, options: RequestInit): Promise<T> {
         if (options.signal?.aborted) {
             throw error;
         }
-        throw new ApiError(0, 'Could not reach the server. Try again.', {});
+        throw new ApiError(
+            0,
+            'Could not reach the server. Try again.',
+            {},
+            null,
+        );
     }
 
-    let body = null;
+    let body: unknown = null;
     try {
         body = await response.json();
     } catch {
@@ -85,23 +102,88 @@ async function request<T>(path: string, options: RequestInit): Promise<T> {
     }
 
     if (!response.ok) {
-        throw readError(response.status, body);
+        throw readError(response, body);
     }
-    return body as T;
+    if (!isExpected(body)) {
+        throw new ApiError(
+            response.status,
+            'The server sent an answer this page cannot read. Try again.',
+            {},
+            null,
+        );
+    }
+    return body;
 }
 
-function readError(status: number, body: unknown): ApiError {
-    if (body === null || typeof body !== 'object') {
-        return new ApiError(status, 'Something went wrong. Try again.', {});
+function readError(response: Response, body: unknown): ApiError {
+    const retryAfterSeconds = readRetryAfter(response);
+    if (!isObject(body)) {
+        return new ApiError(
+            response.status,
+            'Something went wrong. Try again.',
+            {},
+            retryAfterSeconds,
+        );
     }
-
-    const fields = body as FieldErrors;
-    if (typeof fields.detail === 'string') {
-        return new ApiError(status, fields.detail, {});
+    if (typeof body.detail === 'string') {
+        return new ApiError(
+            response.status,
+            body.detail,
+            {},
+            retryAfterSeconds,
+        );
     }
 
     const message =
-        firstFieldError(fields, 'non_field_errors') ??
+        firstFieldError(body, 'non_field_errors') ??
         'Please fix the highlighted fields.';
-    return new ApiError(status, message, fields);
+    return new ApiError(response.status, message, body, retryAfterSeconds);
+}
+
+function readRetryAfter(response: Response): number | null {
+    const seconds = Number(response.headers.get('Retry-After'));
+    if (Number.isInteger(seconds) && seconds > 0) {
+        return seconds;
+    }
+    return null;
+}
+
+// Top-level shape only: the API and this page ship together.
+function isObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+}
+
+function isPlaceSearchResponse(
+    value: unknown,
+): value is PlaceSearchResponseDTO {
+    return isObject(value) && Array.isArray(value.places);
+}
+
+function isTripPlanResponse(value: unknown): value is TripPlanResponseDTO {
+    if (!isObject(value) || !Array.isArray(value.routes)) {
+        return false;
+    }
+    for (const route of value.routes) {
+        if (
+            !isObject(route) ||
+            typeof route.distance_miles !== 'number' ||
+            typeof route.average_risk !== 'number' ||
+            !Array.isArray(route.path) ||
+            !Array.isArray(route.checkpoints) ||
+            !Array.isArray(route.stretches)
+        ) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function isHeatmapResponse(value: unknown): value is HeatmapResponseDTO {
+    return (
+        isObject(value) &&
+        Array.isArray(value.hours) &&
+        Array.isArray(value.cells) &&
+        typeof value.latitude_step === 'number' &&
+        typeof value.longitude_step === 'number'
+    );
 }

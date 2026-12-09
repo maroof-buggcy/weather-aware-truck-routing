@@ -13,11 +13,14 @@ export function useHeatmap() {
     const [error, setError] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(false);
     const lastRequest = useRef<AbortController | null>(null);
+    const retryTimer = useRef<number | undefined>(undefined);
 
     async function loadHeatmap(
         plan: TripPlanResponseDTO,
         trip: TripPlanRequestDTO,
+        isRetry = false,
     ) {
+        window.clearTimeout(retryTimer.current);
         lastRequest.current?.abort();
         const controller = new AbortController();
         lastRequest.current = controller;
@@ -48,6 +51,17 @@ export function useHeatmap() {
             }
             if (!(caught instanceof ApiError)) {
                 throw caught;
+            }
+            const seconds = caught.retryAfterSeconds;
+            if (seconds && !isRetry) {
+                setError(
+                    `The weather service is busy. Trying again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}…`,
+                );
+                retryTimer.current = window.setTimeout(
+                    () => loadHeatmap(plan, trip, true),
+                    seconds * 1000,
+                );
+                return;
             }
             setError(caught.message);
         } finally {
