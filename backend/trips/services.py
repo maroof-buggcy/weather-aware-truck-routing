@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 
 from django.conf import settings
-from django.core.cache import cache
+from django.core.cache import cache, caches
 
 from trips.exceptions import NoRouteFound
 from trips.open_meteo import OpenMeteoWeather
@@ -89,16 +89,17 @@ class TripPlanner:
         if not routes:
             raise NoRouteFound("No truck route connects these two places.")
 
-        checkpoints_per_route = self.checkpoints_with_weather(
-            routes, departure, load_lbs, every_miles
-        )
+        stops_per_route = []
+        for route in routes:
+            stops_per_route.append(place_checkpoints(route.points, every_miles))
+        checkpoints_per_route = self.checkpoints_with_weather(stops_per_route, departure, load_lbs)
 
         paths = []
         stretches_per_route = []
         risks = []
-        for route, checkpoints in zip(routes, checkpoints_per_route):
+        for route, stops, checkpoints in zip(routes, stops_per_route, checkpoints_per_route):
             road = simplify_path(route.points, PATH_TOLERANCE_MILES)
-            path, checkpoint_indexes = path_with_checkpoints(road, on_road(checkpoints, departure))
+            path, checkpoint_indexes = path_with_checkpoints(road, stops)
             paths.append(path)
             route_stretches = stretches(checkpoints, checkpoint_indexes)
             stretches_per_route.append(route_stretches)
@@ -127,21 +128,15 @@ class TripPlanner:
 
     def checkpoints_with_weather(
         self,
-        routes: list[Route],
+        stops_per_route: list[list[RoutePoint]],
         departure: datetime,
         load_lbs: int,
-        every_miles: int,
     ) -> list[list[Checkpoint]]:
-        stops_per_route = []
         all_stops = []
-        for route in routes:
-            stops = []
-            for point in place_checkpoints(route.points, every_miles):
-                location = Location(point.latitude, point.longitude)
-                arrival = departure + timedelta(seconds=point.seconds_from_start)
-                stops.append((location, arrival, point.miles_from_start))
-                all_stops.append((location, arrival))
-            stops_per_route.append(stops)
+        for stops in stops_per_route:
+            for stop in stops:
+                location = Location(stop.latitude, stop.longitude)
+                all_stops.append((location, departure + timedelta(seconds=stop.seconds_from_start)))
 
         weather_for_all = self.weather.weather_at(all_stops)
 
@@ -149,13 +144,14 @@ class TripPlanner:
         next_weather = 0
         for stops in stops_per_route:
             checkpoints = []
-            for location, arrival, miles in stops:
+            for stop in stops:
+                location, arrival = all_stops[next_weather]
                 weather = weather_for_all[next_weather]
                 next_weather += 1
                 checkpoints.append(
                     Checkpoint(
                         location=location,
-                        miles_from_start=miles,
+                        miles_from_start=stop.miles_from_start,
                         arrival=arrival,
                         weather=weather,
                         risk=assess_risk(weather, load_lbs),
@@ -183,26 +179,12 @@ def stretches(checkpoints: list[Checkpoint], checkpoint_indexes: list[int]) -> l
     return result
 
 
-def on_road(checkpoints: list[Checkpoint], departure: datetime) -> list[RoutePoint]:
-    points = []
-    for checkpoint in checkpoints:
-        points.append(
-            RoutePoint(
-                latitude=checkpoint.location.latitude,
-                longitude=checkpoint.location.longitude,
-                miles_from_start=checkpoint.miles_from_start,
-                seconds_from_start=(checkpoint.arrival - departure).total_seconds(),
-            )
-        )
-    return points
-
-
 def weather_provider() -> WeatherProvider:
     return OpenMeteoWeather(cache)
 
 
 def trip_planner() -> TripPlanner:
-    return TripPlanner(TomTomRouting(settings.TOMTOM_API_KEY), weather_provider())
+    return TripPlanner(TomTomRouting(settings.TOMTOM_API_KEY, caches["routes"]), weather_provider())
 
 
 def place_search() -> TomTomPlaces:

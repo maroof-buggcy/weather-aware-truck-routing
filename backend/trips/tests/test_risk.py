@@ -108,3 +108,9 @@ def test_reasons_list_every_factor_at_the_worst_level():
         "Wind 50 mph",
         "Rain 0.60 in/hr",
     )
+
+
+def test_wind_just_under_a_threshold_is_not_rounded_up():
+    assessment = assess_risk(Weather(54.6, 0, 0), load_lbs=20_000)
+    assert assessment.level == SEVERE
+    assert assessment.reasons == ("Wind 54.6 mph",)

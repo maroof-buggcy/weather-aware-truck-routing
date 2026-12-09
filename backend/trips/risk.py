@@ -79,10 +79,10 @@ def assess_risk(weather: Weather, load_lbs: int) -> RiskAssessment:
     snow = weather.snow_in_per_hour
 
     checks = [
-        (f"Wind {wind:.0f} mph", wind_level(wind)),
+        (f"Wind {round(wind, 1):g} mph", wind_level(wind)),
         (f"Rain {rain:.2f} in/hr", rain_level(rain)),
         (f"Snow {snow:.1f} in/hr", snow_level(snow)),
-        (f"{load_lbs:,} lb load in {wind:.0f} mph wind", load_level(wind, load_lbs)),
+        (f"{load_lbs:,} lb load in {round(wind, 1):g} mph wind", load_level(wind, load_lbs)),
     ]
 
     worst = RiskLevel.LOW

@@ -92,7 +92,7 @@ export function App() {
             <Box
                 component="main"
                 sx={{
-                    flex: 1,
+                    flex: { xs: 'none', md: 1 },
                     position: 'relative',
                     height: { xs: '60vh', md: 'auto' },
                 }}
@@ -104,6 +104,7 @@ export function App() {
                         previewIndex={previewIndex}
                         heatmap={shownPlan ? forecast.heatmap : null}
                         hour={shownHour}
+                        onSelect={selectRoute}
                     />
                 </Suspense>
                 {shownPlan && (
@@ -125,7 +126,7 @@ function Planning() {
         <Stack spacing={1.5} aria-busy="true">
             <Typography variant="body2" role="status">
                 Finding truck routes and checking the weather at every
-                checkpoint. Long trips take up to 20 seconds.
+                checkpoint.
             </Typography>
             <Skeleton variant="rounded" height={150} />
             <Skeleton variant="rounded" height={150} />

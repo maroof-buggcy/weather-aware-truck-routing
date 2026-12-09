@@ -47,10 +47,10 @@ cd frontend && npm ci && API_URL=http://localhost:8000 npm run dev
 1. The driver picks where from and where to, the departure time, the load and how often to check the weather (every 10, 25 or 50 miles).
 2. TomTom returns up to three truck routes. The truck weight and a top speed of 65 mph are sent with the request, so the routes and times are made for a truck.
 3. Checkpoints are placed along each road at the chosen spacing, plus the start and the end. Each checkpoint gets the time the truck reaches it, taken from TomTom's travel times.
-4. Open-Meteo gives the hourly forecast for every checkpoint at that time. All checkpoints of all routes go in one batched lookup.
+4. Open-Meteo gives the hourly forecast for every checkpoint at that time. All checkpoints of all routes go in one lookup, sent as batches of 100 locations in parallel over one kept-alive connection. A dropped connection is retried once.
 5. Each checkpoint gets a risk level from the wind, rain and snow rules and the load rules in the brief. The worst one counts.
 6. The road between two checkpoints takes the worse level of its two ends. This gives the miles at each level for every route.
-7. Routes are ranked in the brief's order: fewest severe miles, then fewest high miles, then lowest average risk, then shortest travel time. The recommended card says which step decided it and shows both numbers.
+7. Routes are ranked in the brief's order: fewest severe miles, then fewest high miles, then lowest average risk, then shortest travel time. The recommended card says which step decided it and shows both numbers. Clicking a route on the map selects it and shows its summary; clicking a checkpoint shows its time, weather and risk.
 8. After the routes are shown, the app loads a weather heatmap for the next 48 hours around the roads. The slider and the Play button move through the hours, and a marker shows where the truck is at that hour.
 
 ## Design decisions
@@ -61,7 +61,7 @@ cd frontend && npm ci && API_URL=http://localhost:8000 npm run dev
 * **The heatmap follows the roads.** Only the squares the roads pass through, plus one ring around them, get a forecast. The app uses the smallest squares that keep this to 150, so a plan and its heatmap fit Open-Meteo's minute limit. Squares sit on a 0.25 degree grid, so nearby trips share the cache, and are widened east to west so they look square on the map.
 * **The selected route is coloured stretch by stretch.** The checkpoints are part of the drawn line, so each colour starts and stops exactly at a checkpoint, and the truck marker moves along the road.
 * **The map does as little work as it can.** The map code loads after the form. Route shapes are simplified on the server to about 20 m and sent gzipped, so LA to New York is about 100 KB instead of 2.5 MB. Shapes and heatmap squares are sent to the map once per trip. Hovering a card or moving the slider changes only colour rules and the truck marker.
-* **No database.** Nothing needs to be saved, so the API only keeps a cache in memory. Forecasts are cached for 30 minutes and place searches for a day.
+* **No database.** Nothing needs to be saved, so the API only keeps a cache in memory. Forecasts are cached for 30 minutes and place searches for a day. TomTom's routes are cached for 10 minutes, so changing only the checkpoint spacing re-plans LA to New York in about 1 second instead of 15. Only 20 trips are kept, since a cross-country trip's roads take about 6 MB.
 
 ## Assumptions
 

@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 import requests
@@ -50,9 +51,10 @@ def fake_get(status_code, body, captured=None):
     return get
 
 
-def plan(monkeypatch, get, load_lbs=30_000):
-    monkeypatch.setattr(tomtom.requests, "get", get)
-    return TomTomRouting("test-key").truck_routes(CHICAGO, INDIANAPOLIS, DEPARTURE, load_lbs)
+def plan(monkeypatch, get, load_lbs=30_000, cache=None):
+    monkeypatch.setattr(tomtom.session, "get", get)
+    routing = TomTomRouting("test-key", cache or LocMemCache(str(uuid4()), {}))
+    return routing.truck_routes(CHICAGO, INDIANAPOLIS, DEPARTURE, load_lbs)
 
 
 def test_points_between_reported_ones_are_filled_by_road_distance():
@@ -128,7 +130,7 @@ def places(request):
 
 
 def test_search_reads_names_and_positions(monkeypatch, places):
-    monkeypatch.setattr(tomtom.requests, "get", fake_get(200, SEARCH_BODY))
+    monkeypatch.setattr(tomtom.session, "get", fake_get(200, SEARCH_BODY))
     found = places.search("chic")
 
     assert found[0].name == "Chicago, IL"
@@ -143,13 +145,29 @@ def test_search_is_cached_ignoring_case_and_spaces(monkeypatch, places):
         calls.append(url)
         return FakeResponse(200, SEARCH_BODY)
 
-    monkeypatch.setattr(tomtom.requests, "get", get)
+    monkeypatch.setattr(tomtom.session, "get", get)
     places.search("Chicago")
     places.search(" chicago ")
     assert len(calls) == 1
 
 
 def test_search_failure_becomes_place_search_error(monkeypatch, places):
-    monkeypatch.setattr(tomtom.requests, "get", fake_get(403, {"error": "bad key"}))
+    monkeypatch.setattr(tomtom.session, "get", fake_get(403, {"error": "bad key"}))
     with pytest.raises(PlaceSearchError):
         places.search("chic")
+
+
+def test_same_trip_reuses_the_routes(monkeypatch, request):
+    calls = []
+
+    def get(url, params, timeout):
+        calls.append(params)
+        return FakeResponse(200, {"routes": [ROUTE_DATA]})
+
+    cache = LocMemCache(request.node.name, {})
+    first = plan(monkeypatch, get, cache=cache)
+    second = plan(monkeypatch, get, cache=cache)
+    plan(monkeypatch, get, load_lbs=40_000, cache=cache)
+
+    assert second == first
+    assert len(calls) == 2

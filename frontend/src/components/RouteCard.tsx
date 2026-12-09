@@ -6,7 +6,7 @@ import Typography from '@mui/material/Typography';
 
 import { RiskBar } from '@/components/RiskBar';
 import { formatDateTime, formatDuration, formatMiles } from '@/lib/format';
-import { RISK_LABELS, riskRank } from '@/lib/risk';
+import { RISK_LABELS, riskRank, riskSummary } from '@/lib/risk';
 import { colors } from '@/theme';
 import type { TripPlanResponseRouteDTO } from '@/types/dto/trips';
 
@@ -142,10 +142,9 @@ function WorstSpot({ route }: { route: TripPlanResponseRouteDTO }) {
 }
 
 function RiskSummary({ route }: { route: TripPlanResponseRouteDTO }) {
-    const miles = route.miles_by_level;
     return (
         <Typography variant="body2" sx={{ mb: 1, fontWeight: 600 }}>
-            {`Severe ${Math.round(miles.severe + miles.no_travel)} mi, High ${Math.round(miles.high)} mi, Avg risk ${route.average_risk.toFixed(2)}`}
+            {riskSummary(route)}
         </Typography>
     );
 }

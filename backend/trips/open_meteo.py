@@ -1,10 +1,12 @@
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import requests
 from django.core.cache.backends.base import BaseCache
 
 from trips.exceptions import WeatherError, WeatherServiceBusy
+from trips.http_client import session
 from trips.risk import Weather
 from trips.routes import Location
 
@@ -55,12 +57,21 @@ class OpenMeteoWeather:
                 locations.append(snapped)
             hours.append(nearest_hour(time))
 
-        fetched = {}
+        batches = []
         for start in range(0, len(locations), LOCATIONS_PER_REQUEST):
-            batch = locations[start : start + LOCATIONS_PER_REQUEST]
-            forecasts = self.request(batch, min(hours), max(hours))
-            for location, forecast in zip(batch, forecasts):
-                fetched.update(read_forecast(location, forecast["hourly"]))
+            batches.append(locations[start : start + LOCATIONS_PER_REQUEST])
+
+        first_hour = min(hours)
+        last_hour = max(hours)
+        with ThreadPoolExecutor(max_workers=len(batches)) as pool:
+            forecasts_per_batch = pool.map(
+                lambda batch: self.request(batch, first_hour, last_hour), batches
+            )
+
+            fetched = {}
+            for batch, forecasts in zip(batches, forecasts_per_batch):
+                for location, forecast in zip(batch, forecasts):
+                    fetched.update(read_forecast(location, forecast["hourly"]))
         return fetched
 
     def request(
@@ -78,7 +89,7 @@ class OpenMeteoWeather:
         }
 
         try:
-            response = requests.get(FORECAST_URL, params=params, timeout=TIMEOUT_SECONDS)
+            response = session.get(FORECAST_URL, params=params, timeout=TIMEOUT_SECONDS)
         except requests.RequestException as error:
             raise WeatherError("The weather service could not be reached.") from error
 

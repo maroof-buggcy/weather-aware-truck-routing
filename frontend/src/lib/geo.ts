@@ -25,10 +25,14 @@ export function positionAt(
     route: TripPlanResponseRouteDTO,
     time: Date,
 ): [number, number] | null {
-    const target = time.getTime();
+    const checkpoints = route.checkpoints;
+    const target = Math.min(
+        Math.max(time.getTime(), new Date(checkpoints[0].arrival).getTime()),
+        new Date(checkpoints[checkpoints.length - 1].arrival).getTime(),
+    );
     for (let index = 0; index < route.stretches.length; index++) {
-        const start = new Date(route.checkpoints[index].arrival).getTime();
-        const end = new Date(route.checkpoints[index + 1].arrival).getTime();
+        const start = new Date(checkpoints[index].arrival).getTime();
+        const end = new Date(checkpoints[index + 1].arrival).getTime();
         if (target < start || target > end) {
             continue;
         }

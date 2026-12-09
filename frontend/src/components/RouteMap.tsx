@@ -16,10 +16,15 @@ import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 
 import { WeatherLayer } from '@/components/WeatherLayer';
-import { formatDateTime } from '@/lib/format';
+import {
+    formatDateTime,
+    formatDuration,
+    formatMiles,
+    formatWind,
+} from '@/lib/format';
 import { boundsOfRoutes, positionAt } from '@/lib/geo';
 import { colors } from '@/theme';
-import { RISK_COLORS, RISK_LABELS } from '@/lib/risk';
+import { RISK_COLORS, RISK_LABELS, riskSummary } from '@/lib/risk';
 import type {
     HeatmapResponseDTO,
     TripPlanResponseCheckpointDTO,
@@ -38,6 +43,13 @@ type RouteMapProps = {
     previewIndex: number | null;
     heatmap: HeatmapResponseDTO | null;
     hour: number;
+    onSelect: (index: number) => void;
+};
+
+type MapPopup = {
+    route: TripPlanResponseRouteDTO;
+    checkpoint: TripPlanResponseCheckpointDTO | null;
+    at: [number, number];
 };
 
 export function RouteMap({
@@ -46,12 +58,11 @@ export function RouteMap({
     previewIndex,
     heatmap,
     hour,
+    onSelect,
 }: RouteMapProps) {
     const mapRef = useRef<MapRef>(null);
-    const [popup, setPopup] = useState<{
-        route: TripPlanResponseRouteDTO;
-        checkpoint: TripPlanResponseCheckpointDTO;
-    } | null>(null);
+    const [popup, setPopup] = useState<MapPopup | null>(null);
+    const [cursor, setCursor] = useState('');
 
     const selectedRoute = routes[selectedIndex];
     // Shapes are sent once; selection only changes colour rules.
@@ -84,8 +95,7 @@ export function RouteMap({
         return checkpointPoints(others);
     }, [routes, selectedIndex]);
 
-    const openCheckpoint =
-        popup && popup.route === selectedRoute ? popup.checkpoint : null;
+    const openPopup = popup && popup.route === selectedRoute ? popup : null;
 
     let truck: [number, number] | null = null;
     if (selectedRoute && heatmap) {
@@ -110,9 +120,20 @@ export function RouteMap({
             return;
         }
         const index = Number(feature.properties.index);
+        if (feature.layer.id === 'checkpoints') {
+            const checkpoint = selectedRoute.checkpoints[index];
+            setPopup({
+                route: selectedRoute,
+                checkpoint,
+                at: [checkpoint.longitude, checkpoint.latitude],
+            });
+            return;
+        }
+        onSelect(index);
         setPopup({
-            route: selectedRoute,
-            checkpoint: selectedRoute.checkpoints[index],
+            route: routes[index],
+            checkpoint: null,
+            at: [event.lngLat.lng, event.lngLat.lat],
         });
     }
 
@@ -128,8 +149,11 @@ export function RouteMap({
                     : UNITED_STATES
             }
             mapStyle={MAP_STYLE}
-            interactiveLayerIds={['checkpoints']}
+            interactiveLayerIds={['checkpoints', 'route-targets']}
             onClick={handleMapClick}
+            onMouseEnter={() => setCursor('pointer')}
+            onMouseLeave={() => setCursor('')}
+            cursor={cursor}
         >
             <NavigationControl position="top-right" />
             {heatmap && <WeatherLayer heatmap={heatmap} hour={hour} />}
@@ -162,6 +186,12 @@ export function RouteMap({
                         ],
                         'line-width': ['case', isPreviewed, 5, 3],
                     }}
+                />
+                {/* Thin lines are hard to click; this wide one is invisible. */}
+                <Layer
+                    id="route-targets"
+                    type="line"
+                    paint={{ 'line-width': 16, 'line-opacity': 0 }}
                 />
             </Source>
             <Source id="selected-route" type="geojson" data={riskLines}>
@@ -221,14 +251,21 @@ export function RouteMap({
                     />
                 </Marker>
             )}
-            {openCheckpoint && (
+            {openPopup && (
                 <Popup
-                    longitude={openCheckpoint.longitude}
-                    latitude={openCheckpoint.latitude}
+                    longitude={openPopup.at[0]}
+                    latitude={openPopup.at[1]}
                     onClose={() => setPopup(null)}
                     closeOnClick={false}
                 >
-                    <CheckpointDetails checkpoint={openCheckpoint} />
+                    {openPopup.checkpoint ? (
+                        <CheckpointDetails checkpoint={openPopup.checkpoint} />
+                    ) : (
+                        <RouteDetails
+                            route={openPopup.route}
+                            name={`Route ${routes.indexOf(openPopup.route) + 1}`}
+                        />
+                    )}
                 </Popup>
             )}
         </Map>
@@ -256,6 +293,28 @@ function Pin({ label, title }: { label: string; title: string }) {
         >
             {label}
         </Box>
+    );
+}
+
+function RouteDetails({
+    route,
+    name,
+}: {
+    route: TripPlanResponseRouteDTO;
+    name: string;
+}) {
+    return (
+        <>
+            <Typography variant="subtitle2">
+                {route.recommended ? `${name}, recommended` : name}
+            </Typography>
+            <Typography variant="body2">
+                {formatMiles(route.distance_miles)},{' '}
+                {formatDuration(route.duration_seconds)}, arrives{' '}
+                {formatDateTime(route.arrival)}
+            </Typography>
+            <Typography variant="body2">{riskSummary(route)}</Typography>
+        </>
     );
 }
 
@@ -287,9 +346,9 @@ function CheckpointDetails({
                 }}
             >
                 <dt>Wind</dt>
-                <dd>{Math.round(checkpoint.wind_mph)} mph</dd>
+                <dd>{formatWind(checkpoint.wind_mph)}</dd>
                 <dt>Gusts</dt>
-                <dd>{Math.round(checkpoint.gust_mph)} mph</dd>
+                <dd>{formatWind(checkpoint.gust_mph)}</dd>
                 <dt>Rain</dt>
                 <dd>{checkpoint.rain_in_per_hour.toFixed(2)} in/hr</dd>
                 <dt>Snow</dt>
@@ -307,14 +366,17 @@ function CheckpointDetails({
 function stretchLines(
     route: TripPlanResponseRouteDTO | undefined,
 ): FeatureCollection<LineString> {
+    if (!route) {
+        return { type: 'FeatureCollection', features: [] };
+    }
     const features = [];
-    for (const stretch of route?.stretches ?? []) {
+    for (const stretch of route.stretches) {
         features.push({
             type: 'Feature' as const,
             properties: { color: RISK_COLORS[stretch.level] },
             geometry: {
                 type: 'LineString' as const,
-                coordinates: (route?.path ?? []).slice(
+                coordinates: route.path.slice(
                     stretch.first_point,
                     stretch.last_point + 1,
                 ),

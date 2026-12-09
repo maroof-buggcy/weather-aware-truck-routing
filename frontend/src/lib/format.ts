@@ -20,3 +20,7 @@ export function formatDateTime(isoText: string): string {
         timeZoneName: 'short',
     });
 }
+
+export function formatWind(mph: number): string {
+    return `${Math.round(mph * 10) / 10} mph`;
+}

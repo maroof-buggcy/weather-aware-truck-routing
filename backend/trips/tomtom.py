@@ -8,6 +8,7 @@ import requests
 from django.core.cache.backends.base import BaseCache
 
 from trips.exceptions import NoRouteFound, PlaceSearchError, RoutingError
+from trips.http_client import session
 from trips.routes import Location, Route, RoutePoint, miles_between, part_way
 
 logger = logging.getLogger(__name__)
@@ -27,6 +28,7 @@ NO_ROUTE_CODES = {"NO_ROUTE_FOUND", "MAP_MATCHING_FAILURE"}
 PLACES_PER_SEARCH = 5
 # Places don't move and typed searches repeat.
 SEARCH_CACHE_SECONDS = 24 * 60 * 60
+ROUTE_CACHE_SECONDS = 10 * 60
 
 
 @dataclass(frozen=True)
@@ -36,10 +38,29 @@ class Place:
 
 
 class TomTomRouting:
-    def __init__(self, api_key: str):
+    def __init__(self, api_key: str, cache: BaseCache):
         self.api_key = api_key
+        self.cache = cache
 
     def truck_routes(
+        self,
+        origin: Location,
+        destination: Location,
+        departure: datetime,
+        load_lbs: int,
+    ) -> list[Route]:
+        # Changing only the checkpoint spacing gives the same roads, so skip TomTom's ~10 s.
+        key = (
+            f"routes:{origin.latitude},{origin.longitude}:"
+            f"{destination.latitude},{destination.longitude}:{departure:%Y%m%d%H%M}:{load_lbs}"
+        )
+        routes = self.cache.get(key)
+        if routes is None:
+            routes = self.fetch(origin, destination, departure, load_lbs)
+            self.cache.set(key, routes, ROUTE_CACHE_SECONDS)
+        return routes
+
+    def fetch(
         self,
         origin: Location,
         destination: Location,
@@ -64,7 +85,7 @@ class TomTomRouting:
         }
 
         try:
-            response = requests.get(url, params=params, timeout=TIMEOUT_SECONDS)
+            response = session.get(url, params=params, timeout=TIMEOUT_SECONDS)
         except requests.RequestException as error:
             raise RoutingError("The routing service could not be reached.") from error
 
@@ -90,7 +111,7 @@ class TomTomPlaces:
         self.cache = cache
 
     def search(self, query: str) -> list[Place]:
-        key = "places:" + query.strip().lower()
+        key = "places:" + "_".join(query.lower().split())
         places = self.cache.get(key)
         if places is None:
             places = self.fetch(query)
@@ -105,7 +126,7 @@ class TomTomPlaces:
             "countrySet": "US",
         }
         try:
-            response = requests.get(
+            response = session.get(
                 SEARCH_URL.format(query=quote(query)),
                 params=params,
                 timeout=TIMEOUT_SECONDS,
