@@ -14,7 +14,7 @@ FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 TIMEOUT_SECONDS = 15
 CACHE_SECONDS = 30 * 60
 LOCATIONS_PER_REQUEST = 100
-GRID_STEPS = (0.01, 0.05, 0.1, 0.25)
+GRID_STEPS = (0.01, 0.05, 0.1, 0.25, 0.5)
 MAX_LOCATIONS_PER_LOOKUP = 300
 
 
@@ -84,7 +84,13 @@ class OpenMeteoWeather:
 
         if response.status_code == 429:
             logger.warning("Open-Meteo rate limit: %s", response.text[:500])
-            raise WeatherServiceBusy("The weather service is busy. Try again in a minute.")
+            if "minute" in limit_reason(response).lower():
+                raise WeatherServiceBusy(
+                    "The weather service is busy. Try again in a minute.", retry_after_seconds=60
+                )
+            raise WeatherServiceBusy(
+                "The weather service has reached its usage limit. Try again later."
+            )
         if response.status_code != 200:
             logger.error(
                 "Open-Meteo failed with %s: %s",
@@ -111,6 +117,16 @@ def read_forecast(location: Location, hourly: dict) -> dict[str, Weather]:
             snow_in_per_hour=hourly["snowfall"][index] or 0.0,
         )
     return weather_by_key
+
+
+def limit_reason(response: requests.Response) -> str:
+    try:
+        reason = response.json()["reason"]
+    except (ValueError, KeyError, TypeError):
+        return ""
+    if isinstance(reason, str):
+        return reason
+    return ""
 
 
 def grid_step(stops: list[tuple[Location, datetime]]) -> float:

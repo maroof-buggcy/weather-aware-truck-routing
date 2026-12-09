@@ -122,13 +122,38 @@ def test_timeout_becomes_weather_error(monkeypatch, weather):
         weather.weather_at([(CHICAGO, NOON)])
 
 
-def test_rate_limit_becomes_a_busy_error(monkeypatch, weather):
+def test_minute_limit_asks_to_wait_a_minute(monkeypatch, weather):
     def get(url, params, timeout):
         return FakeResponse(429, {"reason": "Minutely API request limit exceeded"})
 
     monkeypatch.setattr(open_meteo.requests, "get", get)
-    with pytest.raises(WeatherServiceBusy):
+    with pytest.raises(WeatherServiceBusy) as raised:
         weather.weather_at([(CHICAGO, NOON)])
+    assert raised.value.retry_after_seconds == 60
+
+
+@pytest.mark.parametrize(
+    "reason", ["Hourly API request limit exceeded", "Daily API request limit exceeded", None]
+)
+def test_longer_limits_do_not_promise_a_minute(monkeypatch, weather, reason):
+    def get(url, params, timeout):
+        return FakeResponse(429, {"reason": reason})
+
+    monkeypatch.setattr(open_meteo.requests, "get", get)
+    with pytest.raises(WeatherServiceBusy) as raised:
+        weather.weather_at([(CHICAGO, NOON)])
+    assert raised.value.retry_after_seconds is None
+    assert "usage limit" in str(raised.value)
+
+
+def test_unreadable_limit_reply_does_not_promise_a_minute(monkeypatch, weather):
+    def get(url, params, timeout):
+        return FakeResponse(429, "Too many requests")
+
+    monkeypatch.setattr(open_meteo.requests, "get", get)
+    with pytest.raises(WeatherServiceBusy) as raised:
+        weather.weather_at([(CHICAGO, NOON)])
+    assert raised.value.retry_after_seconds is None
 
 
 def test_normal_trips_keep_the_fine_grid():

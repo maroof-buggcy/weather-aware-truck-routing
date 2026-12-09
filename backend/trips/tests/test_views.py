@@ -254,7 +254,7 @@ def test_place_search_needs_two_letters(monkeypatch):
 def test_busy_weather_service_is_503_with_retry_after(use_planner):
     class BusyWeather:
         def weather_at(self, stops):
-            raise WeatherServiceBusy("The weather service is busy. Try again in a minute.")
+            raise WeatherServiceBusy("Try again in a minute.", retry_after_seconds=60)
 
     use_planner(FakeRouting(), BusyWeather())
     response = post(trip())
@@ -262,7 +262,27 @@ def test_busy_weather_service_is_503_with_retry_after(use_planner):
     assert response["Retry-After"] == "60"
 
 
-def test_unknown_api_url_is_json_404():
-    response = APIClient().get("/api/v1/nothing-here/")
+def test_daily_weather_limit_is_503_without_retry_after(use_planner):
+    class ExhaustedWeather:
+        def weather_at(self, stops):
+            raise WeatherServiceBusy("Try again later.")
+
+    use_planner(FakeRouting(), ExhaustedWeather())
+    response = post(trip())
+    assert response.status_code == 503
+    assert "Retry-After" not in response
+
+
+@pytest.mark.parametrize("url", ["/api/v1/nothing-here/", "/api/v1/nothing-here"])
+@pytest.mark.parametrize("method", ["get", "post", "put", "delete"])
+def test_unknown_api_url_is_json_404_for_any_method(method, url):
+    response = getattr(APIClient(), method)(url)
     assert response.status_code == 404
     assert response.json() == {"detail": "Not found."}
+
+
+def test_endpoints_work_without_a_trailing_slash(use_planner, monkeypatch):
+    use_planner(FakeRouting())
+    monkeypatch.setattr(views, "place_search", FakePlaces)
+    assert APIClient().get("/api/v1/places", {"query": "chic"}).status_code == 200
+    assert APIClient().post("/api/v1/trip-plans", trip(), format="json").status_code == 200

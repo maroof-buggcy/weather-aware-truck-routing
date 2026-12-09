@@ -83,7 +83,7 @@ Base URL: `http://localhost:8000/api/v1`
 | POST | `/trip-plans/` | `{"origin": {"latitude": 34.05, "longitude": -118.24}, "destination": {"latitude": 41.88, "longitude": -87.63}, "departure": "2026-12-10T09:00:00Z", "load_lbs": 30000, "every_miles": 25}` | `routes`, each with `recommended`, `recommendation_reason`, `travel_advised`, `distance_miles`, `duration_seconds`, `arrival`, `miles_by_level`, `path` and `checkpoints` |
 | POST | `/heatmap/` | `{"routes": [{"checkpoints": [{"latitude": 34.05, "longitude": -118.24}, ...]}], "departure": "2026-12-10T09:00:00Z", "load_lbs": 30000}` | `hours`, `latitude_step`, `longitude_step` and `cells`, each with a `risk_by_hour` list from 0 (low) to 4 (no travel) |
 
-Invalid input returns 400 with the message under each field, for example `{"load_lbs": ["..."]}`. Other errors return `{"detail": "..."}`: 404 for an unknown endpoint, 422 when no truck route connects the places, 429 when there are too many requests, 502 when TomTom or Open-Meteo fails, and 503 with `Retry-After` when Open-Meteo asks to wait a minute.
+Invalid input returns 400 with the message under each field, for example `{"load_lbs": ["..."]}`. Other errors return `{"detail": "..."}`: 404 for an unknown endpoint, 422 when no truck route connects the places, 429 when there are too many requests, 502 when TomTom or Open-Meteo fails, and 503 when Open-Meteo has reached its limit, with `Retry-After` when the wait is one minute.
 
 ## Security
 
@@ -111,7 +111,7 @@ Invalid input returns 400 with the message under each field, for example `{"load
 
 These come from the outside services and from the brief itself.
 
-* **Open-Meteo's free plan allows 600 location lookups a minute and 10,000 a day.** Normal trips use a fine weather grid of about 1 km. Very long trips switch to a coarser grid so one plan stays inside the limit. If Open-Meteo still asks to wait, the page says so and the next try works a minute later. A paid Open-Meteo key raises the limit.
+* **Open-Meteo's free plan allows 600 location lookups a minute, 5,000 an hour and 10,000 a day.** Normal trips use a fine weather grid of about 1 km. Very long trips switch to a coarser grid, which keeps a plan across the country inside the minute limit. If Open-Meteo still asks to wait, the page says so and asks to try again. A paid Open-Meteo key raises the limit.
 * **The ranking follows the brief's order exactly.** Average risk comes before travel time, so a longer route with calmer weather wins over a shorter one with some moderate weather. From Seattle to Spokane the app picks a 363 mile route over a 282 mile one for this reason.
 * **TomTom returns at most three truck routes** and fewer when the roads offer no real alternative. The page then says how many it found.
 * **Forecasts reach about 15 days ahead**, so a departure can be at most 13 days away. Forecasts further out are also less certain.
