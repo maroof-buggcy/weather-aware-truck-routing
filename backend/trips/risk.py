@@ -11,7 +11,16 @@ class RiskLevel(IntEnum):
 
     @property
     def label(self) -> str:
-        return self.name.replace("_", " ").title()
+        return RISK_LABELS[self]
+
+
+RISK_LABELS = {
+    RiskLevel.LOW: "Low",
+    RiskLevel.MODERATE: "Moderate",
+    RiskLevel.HIGH: "High",
+    RiskLevel.SEVERE: "Severe",
+    RiskLevel.NO_TRAVEL: "No Travel",
+}
 
 
 @dataclass(frozen=True)
@@ -76,22 +85,27 @@ def load_level(wind_mph: float, load_lbs: int) -> RiskLevel:
 
 
 def assess_risk(weather: Weather, load_lbs: int) -> RiskAssessment:
-    levels = {
-        f"Wind {weather.wind_mph:.0f} mph": wind_level(weather.wind_mph),
-        f"Rain {weather.rain_in_per_hour:.2f} in/hr": rain_level(
-            weather.rain_in_per_hour
-        ),
-        f"Snow {weather.snow_in_per_hour:.1f} in/hr": snow_level(
-            weather.snow_in_per_hour
-        ),
-        f"{load_lbs:,} lb load in {weather.wind_mph:.0f} mph wind": load_level(
-            weather.wind_mph, load_lbs
-        ),
-    }
-    worst = max(levels.values())
-    reasons = tuple(
-        f"{factor}: {level.label}"
-        for factor, level in levels.items()
-        if level == worst and level > RiskLevel.LOW
-    )
-    return RiskAssessment(level=worst, reasons=reasons)
+    wind = weather.wind_mph
+    rain = weather.rain_in_per_hour
+    snow = weather.snow_in_per_hour
+
+    checks = [
+        (f"Wind {wind:.0f} mph", wind_level(wind)),
+        (f"Rain {rain:.2f} in/hr", rain_level(rain)),
+        (f"Snow {snow:.1f} in/hr", snow_level(snow)),
+        (f"{load_lbs:,} lb load in {wind:.0f} mph wind", load_level(wind, load_lbs)),
+    ]
+
+    worst = RiskLevel.LOW
+    for _, level in checks:
+        if level > worst:
+            worst = level
+
+    reasons = []
+    if worst > RiskLevel.LOW:
+        for description, level in checks:
+            if level == worst:
+                reasons.append(f"{description}: {level.label}")
+
+    return RiskAssessment(level=worst, reasons=tuple(reasons))
+

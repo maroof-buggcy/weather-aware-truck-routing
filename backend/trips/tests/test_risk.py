@@ -1,6 +1,6 @@
 import pytest
 
-from trips.domain import (
+from trips.risk import (
     RiskLevel,
     Weather,
     assess_risk,
