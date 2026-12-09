@@ -2,11 +2,12 @@ from datetime import UTC, datetime
 
 import pytest
 import requests
+from django.core.cache.backends.locmem import LocMemCache
 
 from trips import tomtom
-from trips.exceptions import NoRouteFound, RoutingError
+from trips.exceptions import NoRouteFound, PlaceSearchError, RoutingError
 from trips.routes import Location
-from trips.tomtom import TomTomRouting, read_route
+from trips.tomtom import TomTomPlaces, TomTomRouting, read_route
 
 CHICAGO = Location(41.8781, -87.6298)
 INDIANAPOLIS = Location(39.7684, -86.1581)
@@ -106,3 +107,52 @@ def test_timeout_becomes_routing_error(monkeypatch):
 
     with pytest.raises(RoutingError):
         plan(monkeypatch, get)
+
+
+SEARCH_BODY = {
+    "results": [
+        {
+            "address": {"freeformAddress": "Chicago, IL"},
+            "position": {"lat": 41.88, "lon": -87.63},
+        },
+        {
+            "poi": {"name": "Union Station"},
+            "address": {"freeformAddress": "225 S Canal St, Chicago, IL 60606"},
+            "position": {"lat": 41.879, "lon": -87.64},
+        },
+    ]
+}
+
+
+@pytest.fixture
+def places(request):
+    # Each test gets its own cache; same-named LocMem caches share storage.
+    return TomTomPlaces("test-key", LocMemCache(request.node.name, {}))
+
+
+def test_search_reads_names_and_positions(monkeypatch, places):
+    monkeypatch.setattr(tomtom.requests, "get", fake_get(200, SEARCH_BODY))
+    found = places.search("chic")
+
+    assert found[0].name == "Chicago, IL"
+    assert found[0].location == Location(41.88, -87.63)
+    assert found[1].name == "Union Station, 225 S Canal St, Chicago, IL 60606"
+
+
+def test_search_is_cached_ignoring_case_and_spaces(monkeypatch, places):
+    calls = []
+
+    def get(url, params, timeout):
+        calls.append(url)
+        return FakeResponse(200, SEARCH_BODY)
+
+    monkeypatch.setattr(tomtom.requests, "get", get)
+    places.search("Chicago")
+    places.search(" chicago ")
+    assert len(calls) == 1
+
+
+def test_search_failure_becomes_place_search_error(monkeypatch, places):
+    monkeypatch.setattr(tomtom.requests, "get", fake_get(403, {"error": "bad key"}))
+    with pytest.raises(PlaceSearchError):
+        places.search("chic")

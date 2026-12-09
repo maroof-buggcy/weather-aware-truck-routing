@@ -1,14 +1,18 @@
 import logging
+from dataclasses import dataclass
 from datetime import datetime
+from urllib.parse import quote
 
 import requests
+from django.core.cache.backends.base import BaseCache
 
-from trips.exceptions import NoRouteFound, RoutingError
+from trips.exceptions import NoRouteFound, PlaceSearchError, RoutingError
 from trips.routes import Location, Route, RoutePoint, miles_between, part_way
 
 logger = logging.getLogger(__name__)
 
 ROUTE_URL = "https://api.tomtom.com/routing/1/calculateRoute/{origin}:{destination}/json"
+SEARCH_URL = "https://api.tomtom.com/search/2/search/{query}.json"
 TIMEOUT_SECONDS = 15
 
 EMPTY_TRUCK_LBS = 35_000
@@ -17,6 +21,16 @@ KG_PER_LB = 0.45359237
 METERS_PER_MILE = 1609.344
 
 NO_ROUTE_CODES = {"NO_ROUTE_FOUND", "MAP_MATCHING_FAILURE"}
+
+PLACES_PER_SEARCH = 5
+# Typed searches repeat a lot ("chic", "chica", ...) and places don't move.
+SEARCH_CACHE_SECONDS = 24 * 60 * 60
+
+
+@dataclass(frozen=True)
+class Place:
+    name: str
+    location: Location
 
 
 class TomTomRouting:
@@ -66,6 +80,63 @@ class TomTomRouting:
         for route_data in response.json()["routes"]:
             routes.append(read_route(route_data))
         return routes
+
+
+class TomTomPlaces:
+    def __init__(self, api_key: str, cache: BaseCache):
+        self.api_key = api_key
+        self.cache = cache
+
+    def search(self, query: str) -> list[Place]:
+        key = "places:" + query.strip().lower()
+        places = self.cache.get(key)
+        if places is None:
+            places = self.fetch(query)
+            self.cache.set(key, places, SEARCH_CACHE_SECONDS)
+        return places
+
+    def fetch(self, query: str) -> list[Place]:
+        params = {
+            "key": self.api_key,
+            "typeahead": "true",
+            "limit": PLACES_PER_SEARCH,
+            "countrySet": "US",
+        }
+        try:
+            response = requests.get(
+                SEARCH_URL.format(query=quote(query)),
+                params=params,
+                timeout=TIMEOUT_SECONDS,
+            )
+        except requests.RequestException as error:
+            raise PlaceSearchError("The place search could not be reached.") from error
+
+        if response.status_code != 200:
+            logger.error(
+                "TomTom search failed with %s: %s",
+                response.status_code,
+                response.text[:500],
+            )
+            raise PlaceSearchError("The place search returned an error.")
+
+        places = []
+        for result in response.json()["results"]:
+            position = result["position"]
+            places.append(
+                Place(
+                    name=place_name(result),
+                    location=Location(position["lat"], position["lon"]),
+                )
+            )
+        return places
+
+
+def place_name(result: dict) -> str:
+    address = result["address"]["freeformAddress"]
+    business_name = result.get("poi", {}).get("name")
+    if business_name:
+        return f"{business_name}, {address}"
+    return address
 
 
 def error_code(response: requests.Response) -> str | None:

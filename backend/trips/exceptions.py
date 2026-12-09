@@ -10,5 +10,9 @@ class WeatherError(ProviderError):
     pass
 
 
+class PlaceSearchError(ProviderError):
+    pass
+
+
 class NoRouteFound(Exception):
     pass

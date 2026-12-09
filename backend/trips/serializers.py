@@ -52,6 +52,20 @@ class HeatmapRequestSerializer(serializers.Serializer):
         return data
 
 
+class PlaceSearchRequestSerializer(serializers.Serializer):
+    query = serializers.CharField(min_length=2, max_length=100)
+
+
+class PlaceSearchResponsePlaceSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    latitude = serializers.FloatField(source="location.latitude")
+    longitude = serializers.FloatField(source="location.longitude")
+
+
+class PlaceSearchResponseSerializer(serializers.Serializer):
+    places = PlaceSearchResponsePlaceSerializer(many=True)
+
+
 class TripPlanResponseCheckpointSerializer(serializers.Serializer):
     latitude = serializers.SerializerMethodField()
     longitude = serializers.SerializerMethodField()

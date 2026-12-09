@@ -17,7 +17,7 @@ from trips.risk import (
     score_route,
 )
 from trips.routes import Location, Route, RoutePoint, place_checkpoints
-from trips.tomtom import TomTomRouting
+from trips.tomtom import TomTomPlaces, TomTomRouting
 
 
 class RoutingProvider(Protocol):
@@ -146,3 +146,7 @@ def weather_provider() -> WeatherProvider:
 
 def trip_planner() -> TripPlanner:
     return TripPlanner(TomTomRouting(settings.TOMTOM_API_KEY), weather_provider())
+
+
+def place_search() -> TomTomPlaces:
+    return TomTomPlaces(settings.TOMTOM_API_KEY, cache)

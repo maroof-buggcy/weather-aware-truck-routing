@@ -7,10 +7,21 @@ from trips.routes import Location
 from trips.serializers import (
     HeatmapRequestSerializer,
     HeatmapResponseSerializer,
+    PlaceSearchRequestSerializer,
+    PlaceSearchResponseSerializer,
     TripPlanRequestSerializer,
     TripPlanResponseSerializer,
 )
-from trips.services import trip_planner, weather_provider
+from trips.services import place_search, trip_planner, weather_provider
+
+
+class PlaceSearchView(APIView):
+    def get(self, request):
+        serializer = PlaceSearchRequestSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+
+        places = place_search().search(serializer.validated_data["query"])
+        return Response(PlaceSearchResponseSerializer({"places": places}).data)
 
 
 class TripPlanView(APIView):

@@ -5,11 +5,12 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from trips import views
-from trips.heatmap import HOURS
 from trips.exceptions import NoRouteFound, RoutingError
+from trips.heatmap import HOURS
 from trips.risk import Weather
-from trips.routes import Route, RoutePoint
+from trips.routes import Location, Route, RoutePoint
 from trips.services import TripPlanner
+from trips.tomtom import Place
 
 URL = "/api/v1/trip-plans/"
 
@@ -189,3 +190,25 @@ def test_heatmap_rejects_an_upside_down_area(monkeypatch):
     response = APIClient().get("/api/v1/heatmap/", heatmap_query(north=30))
     assert response.status_code == 400
     assert "non_field_errors" in response.json()
+
+
+class FakePlaces:
+    def search(self, query):
+        return [Place("Chicago, IL", Location(41.88, -87.63))]
+
+
+def test_place_search_returns_names_and_positions(monkeypatch):
+    monkeypatch.setattr(views, "place_search", FakePlaces)
+    response = APIClient().get("/api/v1/places/", {"query": "chic"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "places": [{"name": "Chicago, IL", "latitude": 41.88, "longitude": -87.63}]
+    }
+
+
+def test_place_search_needs_two_letters(monkeypatch):
+    monkeypatch.setattr(views, "place_search", FakePlaces)
+    response = APIClient().get("/api/v1/places/", {"query": "c"})
+    assert response.status_code == 400
+    assert "query" in response.json()
