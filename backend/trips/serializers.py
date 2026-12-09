@@ -4,7 +4,6 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from trips.risk import RiskLevel
-from trips.routes import simplify_path
 from trips.tomtom import EMPTY_TRUCK_LBS, ROUTE_OPTIONS
 
 # Forecasts reach ~15 days; two are kept for the drive and the heatmap.
@@ -12,7 +11,6 @@ LATEST_DEPARTURE_DAYS = 13
 LEGAL_GROSS_LBS = 80_000
 MAX_LOAD_LBS = LEGAL_GROSS_LBS - EMPTY_TRUCK_LBS
 MAX_CHECKPOINTS_PER_ROUTE = 400
-PATH_TOLERANCE_MILES = 0.0125
 
 
 class LocationRequestSerializer(serializers.Serializer):
@@ -91,15 +89,9 @@ class TripPlanResponseCheckpointSerializer(serializers.Serializer):
 
 
 class TripPlanResponseStretchSerializer(serializers.Serializer):
-    from_mile = serializers.SerializerMethodField()
-    to_mile = serializers.SerializerMethodField()
     level = serializers.SerializerMethodField()
-
-    def get_from_mile(self, stretch):
-        return round(stretch.from_mile, 1)
-
-    def get_to_mile(self, stretch):
-        return round(stretch.to_mile, 1)
+    first_point = serializers.IntegerField()
+    last_point = serializers.IntegerField()
 
     def get_level(self, stretch):
         return level_name(stretch.level)
@@ -133,7 +125,7 @@ class TripPlanResponseRouteSerializer(serializers.Serializer):
     def get_path(self, route):
         # Map libraries expect longitude first.
         path = []
-        for point in simplify_path(route.points, PATH_TOLERANCE_MILES):
+        for point in route.path:
             path.append([round(point.longitude, 5), round(point.latitude, 5)])
         return path
 

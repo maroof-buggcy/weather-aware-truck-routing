@@ -81,6 +81,15 @@ def test_the_calmer_route_is_recommended_even_when_slower():
     assert [route.recommended for route in planned] == [False, True]
 
 
+def test_each_stretch_points_at_its_checkpoints_in_the_path():
+    [route] = plan([straight_route(100, 2)], FakeWeather())
+    for stretch, start, end in zip(route.stretches, route.checkpoints, route.checkpoints[1:]):
+        first = route.path[stretch.first_point]
+        last = route.path[stretch.last_point]
+        assert first.miles_from_start == start.miles_from_start
+        assert last.miles_from_start == end.miles_from_start
+
+
 def test_checkpoint_reasons_explain_the_risk():
     [route] = plan([straight_route(100, 2)], FakeWeather(storm_latitudes={40.5}))
     middle = route.checkpoints[2]

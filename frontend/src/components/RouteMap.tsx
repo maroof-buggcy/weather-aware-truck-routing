@@ -56,8 +56,8 @@ export function RouteMap({
     const selectedRoute = routes[selectedIndex];
     // Shapes are sent once; selection only changes colour rules.
     const lines = useMemo(() => routeLines(routes), [routes]);
-    const selectedLine = useMemo(
-        () => routeLines(selectedRoute ? [selectedRoute] : []),
+    const riskLines = useMemo(
+        () => stretchLines(selectedRoute),
         [selectedRoute],
     );
     const isSelected: ExpressionSpecification = [
@@ -164,25 +164,14 @@ export function RouteMap({
                     }}
                 />
             </Source>
-            {/* line-gradient needs its own source with lineMetrics. */}
-            {selectedRoute && (
-                <Source
-                    id="selected-route"
-                    type="geojson"
-                    data={selectedLine}
-                    lineMetrics
-                >
-                    <Layer
-                        id="selected-route-risk"
-                        type="line"
-                        layout={{ 'line-join': 'round', 'line-cap': 'round' }}
-                        paint={{
-                            'line-width': 6,
-                            'line-gradient': riskGradient(selectedRoute),
-                        }}
-                    />
-                </Source>
-            )}
+            <Source id="selected-route" type="geojson" data={riskLines}>
+                <Layer
+                    id="selected-route-risk"
+                    type="line"
+                    layout={{ 'line-join': 'round', 'line-cap': 'round' }}
+                    paint={{ 'line-width': 6, 'line-color': ['get', 'color'] }}
+                />
+            </Source>
             <Source id="other-checkpoints" type="geojson" data={otherPoints}>
                 <Layer
                     id="other-checkpoints"
@@ -315,31 +304,24 @@ function CheckpointDetails({
     );
 }
 
-function riskGradient(
-    route: TripPlanResponseRouteDTO,
-): ExpressionSpecification {
-    const stretches = route.stretches;
-    if (stretches.length === 0 || route.distance_miles === 0) {
-        return ['step', ['line-progress'], colors.asphalt, 1, colors.asphalt];
+function stretchLines(
+    route: TripPlanResponseRouteDTO | undefined,
+): FeatureCollection<LineString> {
+    const features = [];
+    for (const stretch of route?.stretches ?? []) {
+        features.push({
+            type: 'Feature' as const,
+            properties: { color: RISK_COLORS[stretch.level] },
+            geometry: {
+                type: 'LineString' as const,
+                coordinates: (route?.path ?? []).slice(
+                    stretch.first_point,
+                    stretch.last_point + 1,
+                ),
+            },
+        });
     }
-
-    const stops: (number | string)[] = [];
-    let lastStop = 0;
-    for (const stretch of stretches.slice(1)) {
-        const stop = stretch.from_mile / route.distance_miles;
-        if (stop > lastStop && stop < 1) {
-            stops.push(stop, RISK_COLORS[stretch.level]);
-            lastStop = stop;
-        }
-    }
-    return [
-        'step',
-        ['line-progress'],
-        RISK_COLORS[stretches[0].level],
-        ...stops,
-        1,
-        RISK_COLORS[stretches[stretches.length - 1].level],
-    ];
+    return { type: 'FeatureCollection', features };
 }
 
 function routeLines(

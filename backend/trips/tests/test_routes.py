@@ -1,6 +1,6 @@
 import pytest
 
-from trips.routes import RoutePoint, place_checkpoints, simplify_path
+from trips.routes import RoutePoint, path_with_checkpoints, place_checkpoints, simplify_path
 
 # A straight 100-mile road heading north, driven at 60 mph.
 HUNDRED_MILE_ROUTE = [
@@ -70,3 +70,12 @@ def test_simplify_drops_a_wobble_smaller_than_the_tolerance():
 def test_simplify_measures_a_loop_from_its_start():
     loop = [path_point(40.0, -90.0), path_point(40.5, -90.0), path_point(40.0, -90.0)]
     assert simplify_path(loop, tolerance_miles=0.0125) == loop
+
+
+def test_checkpoints_are_placed_into_the_drawn_path_in_mile_order():
+    road = [HUNDRED_MILE_ROUTE[0], HUNDRED_MILE_ROUTE[2]]
+    checkpoints = place_checkpoints(HUNDRED_MILE_ROUTE, every_miles=50)
+    path, indexes = path_with_checkpoints(road, checkpoints)
+
+    assert miles_of(path) == [0, 0, 50, 100, 100]
+    assert [path[index] for index in indexes] == checkpoints

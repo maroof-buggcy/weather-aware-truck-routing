@@ -98,7 +98,7 @@ def test_plans_a_trip(use_planner):
     assert len(routes) == 2
     assert set(routes[0]) == ROUTE_KEYS
     assert set(routes[0]["checkpoints"][0]) == CHECKPOINT_KEYS
-    assert set(routes[0]["stretches"][0]) == {"from_mile", "to_mile", "level"}
+    assert set(routes[0]["stretches"][0]) == {"level", "first_point", "last_point"}
     assert set(routes[0]["miles_by_level"]) == {
         "low",
         "moderate",

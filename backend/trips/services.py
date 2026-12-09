@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from itertools import pairwise
 from typing import Protocol
 
 from django.conf import settings
@@ -17,8 +16,17 @@ from trips.risk import (
     recommend,
     score_route,
 )
-from trips.routes import Location, Route, RoutePoint, place_checkpoints
+from trips.routes import (
+    Location,
+    Route,
+    RoutePoint,
+    path_with_checkpoints,
+    place_checkpoints,
+    simplify_path,
+)
 from trips.tomtom import TomTomPlaces, TomTomRouting
+
+PATH_TOLERANCE_MILES = 0.0125
 
 
 class RoutingProvider(Protocol):
@@ -49,11 +57,13 @@ class Stretch:
     from_mile: float
     to_mile: float
     level: RiskLevel
+    first_point: int
+    last_point: int
 
 
 @dataclass(frozen=True)
 class PlannedRoute:
-    points: list[RoutePoint]
+    path: list[RoutePoint]
     checkpoints: list[Checkpoint]
     stretches: list[Stretch]
     risk: RouteRisk
@@ -83,10 +93,14 @@ class TripPlanner:
             routes, departure, load_lbs, every_miles
         )
 
+        paths = []
         stretches_per_route = []
         risks = []
         for route, checkpoints in zip(routes, checkpoints_per_route):
-            route_stretches = stretches(checkpoints)
+            road = simplify_path(route.points, PATH_TOLERANCE_MILES)
+            path, checkpoint_indexes = path_with_checkpoints(road, on_road(checkpoints, departure))
+            paths.append(path)
+            route_stretches = stretches(checkpoints, checkpoint_indexes)
             stretches_per_route.append(route_stretches)
             segments = []
             for stretch in route_stretches:
@@ -100,7 +114,7 @@ class TripPlanner:
             is_best = risk is recommendation.route
             planned.append(
                 PlannedRoute(
-                    points=route.points,
+                    path=paths[index],
                     checkpoints=checkpoints_per_route[index],
                     stretches=stretches_per_route[index],
                     risk=risk,
@@ -151,13 +165,36 @@ class TripPlanner:
         return checkpoints_per_route
 
 
-def stretches(checkpoints: list[Checkpoint]) -> list[Stretch]:
+def stretches(checkpoints: list[Checkpoint], checkpoint_indexes: list[int]) -> list[Stretch]:
     # A stretch takes the worse of its two ends.
     result = []
-    for start, end in pairwise(checkpoints):
-        level = max(start.risk.level, end.risk.level)
-        result.append(Stretch(start.miles_from_start, end.miles_from_start, level))
+    for index in range(1, len(checkpoints)):
+        start = checkpoints[index - 1]
+        end = checkpoints[index]
+        result.append(
+            Stretch(
+                from_mile=start.miles_from_start,
+                to_mile=end.miles_from_start,
+                level=max(start.risk.level, end.risk.level),
+                first_point=checkpoint_indexes[index - 1],
+                last_point=checkpoint_indexes[index],
+            )
+        )
     return result
+
+
+def on_road(checkpoints: list[Checkpoint], departure: datetime) -> list[RoutePoint]:
+    points = []
+    for checkpoint in checkpoints:
+        points.append(
+            RoutePoint(
+                latitude=checkpoint.location.latitude,
+                longitude=checkpoint.location.longitude,
+                miles_from_start=checkpoint.miles_from_start,
+                seconds_from_start=(checkpoint.arrival - departure).total_seconds(),
+            )
+        )
+    return points
 
 
 def weather_provider() -> WeatherProvider:
