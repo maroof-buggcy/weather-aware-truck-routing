@@ -10,12 +10,14 @@ export function useTripPlan() {
     const [plan, setPlan] = useState<TripPlanResponseDTO | null>(null);
     const [error, setError] = useState<ApiError | null>(null);
     const [isLoading, setIsLoading] = useState(false);
+    const [chosenIndex, setChosenIndex] = useState<number | null>(null);
 
     async function submit(trip: TripPlanRequestDTO) {
         setIsLoading(true);
         setError(null);
         try {
             setPlan(await planTrip(trip));
+            setChosenIndex(null);
         } catch (caught) {
             if (!(caught instanceof ApiError)) {
                 throw caught;
@@ -26,5 +28,23 @@ export function useTripPlan() {
         }
     }
 
-    return { plan, error, isLoading, submit };
+    // Until the driver picks a route, the recommended one is shown.
+    let selectedIndex = 0;
+    if (chosenIndex !== null) {
+        selectedIndex = chosenIndex;
+    } else if (plan) {
+        selectedIndex = Math.max(
+            0,
+            plan.routes.findIndex((route) => route.recommended),
+        );
+    }
+
+    return {
+        plan,
+        error,
+        isLoading,
+        submit,
+        selectedIndex,
+        selectRoute: setChosenIndex,
+    };
 }
