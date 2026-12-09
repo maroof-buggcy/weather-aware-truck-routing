@@ -140,5 +140,9 @@ def stretches(checkpoints: list[Checkpoint]) -> list[tuple[float, RiskLevel]]:
     return result
 
 
+def weather_provider() -> WeatherProvider:
+    return OpenMeteoWeather(cache)
+
+
 def trip_planner() -> TripPlanner:
-    return TripPlanner(TomTomRouting(settings.TOMTOM_API_KEY), OpenMeteoWeather(cache))
+    return TripPlanner(TomTomRouting(settings.TOMTOM_API_KEY), weather_provider())

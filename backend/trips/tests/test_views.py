@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from trips import views
+from trips.heatmap import HOURS
 from trips.exceptions import NoRouteFound, RoutingError
 from trips.risk import Weather
 from trips.routes import Route, RoutePoint
@@ -128,7 +129,7 @@ def test_bad_input_is_rejected_per_field(use_planner, changes, field):
 
 def test_departure_too_far_ahead_is_rejected(use_planner):
     use_planner(FakeRouting())
-    far_ahead = (timezone.now() + timedelta(days=15)).isoformat()
+    far_ahead = (timezone.now() + timedelta(days=14)).isoformat()
     response = post(trip(departure=far_ahead))
     assert response.status_code == 400
     assert "departure" in response.json()
@@ -156,3 +157,35 @@ def test_provider_failure_is_502_with_a_safe_message(use_planner):
     response = post(trip())
     assert response.status_code == 502
     assert response.json() == {"detail": "The routing service returned an error."}
+
+
+def heatmap_query(**changes):
+    query = {
+        "south": 39.7,
+        "west": -87.7,
+        "north": 41.9,
+        "east": -86.1,
+        "departure": (timezone.now() + timedelta(hours=1)).isoformat(),
+        "load_lbs": 30_000,
+    }
+    query.update(changes)
+    return query
+
+
+def test_heatmap_returns_every_cell_and_hour(monkeypatch):
+    monkeypatch.setattr(views, "weather_provider", FakeWeather)
+    response = APIClient().get("/api/v1/heatmap/", heatmap_query())
+
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["hours"]) == HOURS
+    assert len(body["cells"]) == 144
+    assert set(body["cells"][0]) == {"latitude", "longitude", "risk_by_hour"}
+    assert body["cells"][0]["risk_by_hour"][0] == 0
+
+
+def test_heatmap_rejects_an_upside_down_area(monkeypatch):
+    monkeypatch.setattr(views, "weather_provider", FakeWeather)
+    response = APIClient().get("/api/v1/heatmap/", heatmap_query(north=30))
+    assert response.status_code == 400
+    assert "non_field_errors" in response.json()

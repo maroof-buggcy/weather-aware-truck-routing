@@ -5,8 +5,9 @@ from rest_framework import serializers
 
 from trips.risk import RiskLevel
 
-# Open-Meteo forecasts 16 days ahead; two days are left for the trip itself.
-LATEST_DEPARTURE_DAYS = 14
+# Open-Meteo forecasts about 15 days ahead; two of them are kept for the trip
+# itself and the 48-hour heatmap.
+LATEST_DEPARTURE_DAYS = 13
 
 
 class TripPlanRequestLocationSerializer(serializers.Serializer):
@@ -22,20 +23,31 @@ class TripPlanRequestSerializer(serializers.Serializer):
     every_miles = serializers.ChoiceField(choices=[10, 25, 50], default=25)
 
     def validate_departure(self, departure):
-        now = timezone.now()
-        if departure < now - timedelta(minutes=5):
-            raise serializers.ValidationError("Departure can't be in the past.")
-        if departure > now + timedelta(days=LATEST_DEPARTURE_DAYS):
-            raise serializers.ValidationError(
-                f"Departure must be within {LATEST_DEPARTURE_DAYS} days, "
-                "while a weather forecast is available."
-            )
-        return departure
+        return check_departure(departure)
 
     def validate(self, data):
         if data["origin"] == data["destination"]:
             raise serializers.ValidationError(
                 "Origin and destination must be different places."
+            )
+        return data
+
+
+class HeatmapRequestSerializer(serializers.Serializer):
+    south = serializers.FloatField(min_value=-90, max_value=90)
+    west = serializers.FloatField(min_value=-180, max_value=180)
+    north = serializers.FloatField(min_value=-90, max_value=90)
+    east = serializers.FloatField(min_value=-180, max_value=180)
+    departure = serializers.DateTimeField()
+    load_lbs = serializers.IntegerField(min_value=1, max_value=80_000)
+
+    def validate_departure(self, departure):
+        return check_departure(departure)
+
+    def validate(self, data):
+        if data["north"] <= data["south"] or data["east"] <= data["west"]:
+            raise serializers.ValidationError(
+                "North must be above south and east must be right of west."
             )
         return data
 
@@ -97,6 +109,29 @@ class TripPlanResponseRouteSerializer(serializers.Serializer):
 
 class TripPlanResponseSerializer(serializers.Serializer):
     routes = TripPlanResponseRouteSerializer(many=True)
+
+
+class HeatmapResponseCellSerializer(serializers.Serializer):
+    latitude = serializers.FloatField(source="location.latitude")
+    longitude = serializers.FloatField(source="location.longitude")
+    risk_by_hour = serializers.ListField(child=serializers.IntegerField())
+
+
+class HeatmapResponseSerializer(serializers.Serializer):
+    hours = serializers.ListField(child=serializers.DateTimeField())
+    cells = HeatmapResponseCellSerializer(many=True)
+
+
+def check_departure(departure):
+    now = timezone.now()
+    if departure < now - timedelta(minutes=5):
+        raise serializers.ValidationError("Departure can't be in the past.")
+    if departure > now + timedelta(days=LATEST_DEPARTURE_DAYS):
+        raise serializers.ValidationError(
+            f"Departure must be within {LATEST_DEPARTURE_DAYS} days, "
+            "while a weather forecast is available."
+        )
+    return departure
 
 
 def level_name(level: RiskLevel) -> str:

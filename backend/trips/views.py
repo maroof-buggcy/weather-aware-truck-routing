@@ -2,9 +2,15 @@ from rest_framework.response import Response
 from rest_framework.views import APIView, exception_handler
 
 from trips.exceptions import NoRouteFound, ProviderError
+from trips.heatmap import build_heatmap
 from trips.routes import Location
-from trips.serializers import TripPlanRequestSerializer, TripPlanResponseSerializer
-from trips.services import trip_planner
+from trips.serializers import (
+    HeatmapRequestSerializer,
+    HeatmapResponseSerializer,
+    TripPlanRequestSerializer,
+    TripPlanResponseSerializer,
+)
+from trips.services import trip_planner, weather_provider
 
 
 class TripPlanView(APIView):
@@ -21,6 +27,24 @@ class TripPlanView(APIView):
             every_miles=data["every_miles"],
         )
         return Response(TripPlanResponseSerializer({"routes": routes}).data)
+
+
+class HeatmapView(APIView):
+    def get(self, request):
+        serializer = HeatmapRequestSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        heatmap = build_heatmap(
+            weather_provider(),
+            south=data["south"],
+            west=data["west"],
+            north=data["north"],
+            east=data["east"],
+            departure=data["departure"],
+            load_lbs=data["load_lbs"],
+        )
+        return Response(HeatmapResponseSerializer(heatmap).data)
 
 
 def api_exception_handler(error, context):
