@@ -2,7 +2,7 @@
 
 A web app that helps a truck driver pick the safest route. It compares up to three truck routes by the weather the truck will drive into, its load and the travel time, and recommends one. The backend is Django with Django REST Framework and the frontend is React with TypeScript and Material UI.
 
-![Truck routes from Seattle to Spokane with the weather heatmap](docs/screenshot.jpg)
+![Truck routes from Los Angeles to Denver with the weather heatmap](docs/screenshot.jpg)
 
 ## How to run it
 
