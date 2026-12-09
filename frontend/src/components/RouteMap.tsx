@@ -13,9 +13,12 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import Typography from '@mui/material/Typography';
 
+import { WeatherLayer } from '@/components/WeatherLayer';
 import { formatDateTime } from '@/lib/format';
+import { boundsOfRoutes } from '@/lib/geo';
 import { RISK_COLORS, RISK_LABELS } from '@/lib/risk';
 import type {
+    HeatmapResponseDTO,
     TripPlanResponseCheckpointDTO,
     TripPlanResponseRouteDTO,
 } from '@/types/dto/trips';
@@ -30,9 +33,16 @@ const UNITED_STATES = { longitude: -96, latitude: 39, zoom: 3.5 };
 type RouteMapProps = {
     routes: TripPlanResponseRouteDTO[];
     selectedIndex: number;
+    heatmap: HeatmapResponseDTO | null;
+    hour: number;
 };
 
-export function RouteMap({ routes, selectedIndex }: RouteMapProps) {
+export function RouteMap({
+    routes,
+    selectedIndex,
+    heatmap,
+    hour,
+}: RouteMapProps) {
     const mapRef = useRef<MapRef>(null);
     const [popup, setPopup] = useState<{
         route: TripPlanResponseRouteDTO;
@@ -55,7 +65,7 @@ export function RouteMap({ routes, selectedIndex }: RouteMapProps) {
 
     useEffect(() => {
         if (selectedRoute) {
-            mapRef.current?.fitBounds(boundsOf(selectedRoute), {
+            mapRef.current?.fitBounds(boundsOfRoutes([selectedRoute]), {
                 padding: 60,
                 duration: 600,
             });
@@ -81,7 +91,7 @@ export function RouteMap({ routes, selectedIndex }: RouteMapProps) {
             initialViewState={
                 selectedRoute
                     ? {
-                          bounds: boundsOf(selectedRoute),
+                          bounds: boundsOfRoutes([selectedRoute]),
                           fitBoundsOptions: { padding: 60 },
                       }
                     : UNITED_STATES
@@ -91,6 +101,7 @@ export function RouteMap({ routes, selectedIndex }: RouteMapProps) {
             onClick={handleClick}
         >
             <NavigationControl position="top-right" />
+            {heatmap && <WeatherLayer heatmap={heatmap} hour={hour} />}
             <Source id="routes" type="geojson" data={lines}>
                 <Layer
                     id="route-lines"
@@ -205,23 +216,4 @@ function checkpointPoints(
         });
     }
     return { type: 'FeatureCollection', features };
-}
-
-function boundsOf(
-    route: TripPlanResponseRouteDTO,
-): [[number, number], [number, number]] {
-    let west = Infinity;
-    let south = Infinity;
-    let east = -Infinity;
-    let north = -Infinity;
-    for (const [longitude, latitude] of route.path) {
-        west = Math.min(west, longitude);
-        east = Math.max(east, longitude);
-        south = Math.min(south, latitude);
-        north = Math.max(north, latitude);
-    }
-    return [
-        [west, south],
-        [east, north],
-    ];
 }

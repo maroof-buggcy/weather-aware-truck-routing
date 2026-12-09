@@ -8,6 +8,9 @@ import type {
 
 export function useTripPlan() {
     const [plan, setPlan] = useState<TripPlanResponseDTO | null>(null);
+    const [plannedTrip, setPlannedTrip] = useState<TripPlanRequestDTO | null>(
+        null,
+    );
     const [error, setError] = useState<ApiError | null>(null);
     const [isLoading, setIsLoading] = useState(false);
     const [chosenIndex, setChosenIndex] = useState<number | null>(null);
@@ -17,6 +20,7 @@ export function useTripPlan() {
         setError(null);
         try {
             setPlan(await planTrip(trip));
+            setPlannedTrip(trip);
             setChosenIndex(null);
         } catch (caught) {
             if (!(caught instanceof ApiError)) {
@@ -41,6 +45,7 @@ export function useTripPlan() {
 
     return {
         plan,
+        plannedTrip,
         error,
         isLoading,
         submit,

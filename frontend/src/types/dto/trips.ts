@@ -53,3 +53,24 @@ export type TripPlanResponseRouteDTO = {
 export type TripPlanResponseDTO = {
     routes: TripPlanResponseRouteDTO[];
 };
+
+export type HeatmapRequestDTO = {
+    south: number;
+    west: number;
+    north: number;
+    east: number;
+    departure: string;
+    load_lbs: number;
+};
+
+export type HeatmapResponseCellDTO = {
+    latitude: number;
+    longitude: number;
+    // One risk level per hour as a number: 0 is low, 4 is no travel.
+    risk_by_hour: number[];
+};
+
+export type HeatmapResponseDTO = {
+    hours: string[];
+    cells: HeatmapResponseCellDTO[];
+};

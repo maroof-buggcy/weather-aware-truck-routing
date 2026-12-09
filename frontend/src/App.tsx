@@ -1,11 +1,13 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useDeferredValue, useState } from 'react';
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 
+import { ForecastPanel } from '@/components/ForecastPanel';
 import { RouteList } from '@/components/RouteList';
 import { TripForm } from '@/components/TripForm';
+import { useHeatmap } from '@/hooks/useHeatmap';
 import { useTripPlan } from '@/hooks/useTripPlan';
 
 // The map library is large, so it loads in its own file after the form.
@@ -15,8 +17,19 @@ const RouteMap = lazy(async () => {
 });
 
 export function App() {
-    const { plan, error, isLoading, submit, selectedIndex, selectRoute } =
-        useTripPlan();
+    const {
+        plan,
+        plannedTrip,
+        error,
+        isLoading,
+        submit,
+        selectedIndex,
+        selectRoute,
+    } = useTripPlan();
+    const forecast = useHeatmap(plan, plannedTrip);
+    const [hour, setHour] = useState(0);
+    // The slider stays smooth while the map catches up.
+    const shownHour = useDeferredValue(hour);
 
     return (
         <Box
@@ -68,8 +81,19 @@ export function App() {
                     <RouteMap
                         routes={plan?.routes ?? []}
                         selectedIndex={selectedIndex}
+                        heatmap={forecast.heatmap}
+                        hour={shownHour}
                     />
                 </Suspense>
+                {plan && (
+                    <ForecastPanel
+                        heatmap={forecast.heatmap}
+                        isLoading={forecast.isLoading}
+                        error={forecast.error}
+                        hour={hour}
+                        onHourChange={setHour}
+                    />
+                )}
             </Box>
         </Box>
     );

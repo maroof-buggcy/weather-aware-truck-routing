@@ -1,4 +1,6 @@
 import type {
+    HeatmapRequestDTO,
+    HeatmapResponseDTO,
     PlaceSearchResponsePlaceDTO,
     PlaceSearchResponseDTO,
     TripPlanRequestDTO,
@@ -38,6 +40,17 @@ export function planTrip(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(trip),
     });
+}
+
+export function fetchHeatmap(
+    area: HeatmapRequestDTO,
+    signal: AbortSignal,
+): Promise<HeatmapResponseDTO> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(area)) {
+        params.set(key, String(value));
+    }
+    return request<HeatmapResponseDTO>(`heatmap/?${params}`, { signal });
 }
 
 export function firstFieldError(
