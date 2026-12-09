@@ -1,6 +1,6 @@
 import pytest
 
-from trips.checkpoints import RoutePoint, place_checkpoints
+from trips.routes import RoutePoint, place_checkpoints
 
 # A straight 100-mile road heading north, driven at 60 mph.
 HUNDRED_MILE_ROUTE = [
