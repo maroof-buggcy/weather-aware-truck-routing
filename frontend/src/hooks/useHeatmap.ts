@@ -14,7 +14,10 @@ export function useHeatmap() {
     const [isLoading, setIsLoading] = useState(false);
     const lastRequest = useRef<AbortController | null>(null);
 
-    async function load(plan: TripPlanResponseDTO, trip: TripPlanRequestDTO) {
+    async function loadHeatmap(
+        plan: TripPlanResponseDTO,
+        trip: TripPlanRequestDTO,
+    ) {
         lastRequest.current?.abort();
         const controller = new AbortController();
         lastRequest.current = controller;
@@ -44,5 +47,5 @@ export function useHeatmap() {
         }
     }
 
-    return { heatmap, error, isLoading, load };
+    return { heatmap, error, isLoading, loadHeatmap };
 }

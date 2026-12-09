@@ -23,7 +23,7 @@ export function App() {
         destinationName,
         error,
         isLoading,
-        submit,
+        planRoutes,
         selectedIndex,
         selectRoute,
     } = useTripPlan();
@@ -33,10 +33,10 @@ export function App() {
 
     // Routes first, heatmap after.
     async function handleSubmit(trip: TripPlanRequestDTO, destination: string) {
-        const newPlan = await submit(trip, destination);
+        const newPlan = await planRoutes(trip, destination);
         if (newPlan) {
             setHour(0);
-            forecast.load(newPlan, trip);
+            forecast.loadHeatmap(newPlan, trip);
         }
     }
     // The slider stays smooth while the map catches up.

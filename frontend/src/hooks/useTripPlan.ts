@@ -13,7 +13,7 @@ export function useTripPlan() {
     const [chosenIndex, setChosenIndex] = useState<number | null>(null);
     const [destinationName, setDestinationName] = useState('');
 
-    async function submit(
+    async function planRoutes(
         trip: TripPlanRequestDTO,
         destination: string,
     ): Promise<TripPlanResponseDTO | null> {
@@ -52,7 +52,7 @@ export function useTripPlan() {
         destinationName,
         error,
         isLoading,
-        submit,
+        planRoutes,
         selectedIndex,
         selectRoute: setChosenIndex,
     };

@@ -46,11 +46,16 @@ export function ForecastPanel({
         return () => clearTimeout(timer);
     }, [isPlaying, hour, lastHour, onHourChange]);
 
-    function togglePlaying() {
+    function handlePlayClick() {
         if (!isPlaying && hour >= lastHour) {
             onHourChange(0);
         }
         setIsPlaying(!isPlaying);
+    }
+
+    function handleSliderChange(_event: Event, value: number) {
+        setIsPlaying(false);
+        onHourChange(value);
     }
 
     return (
@@ -85,7 +90,7 @@ export function ForecastPanel({
                         <Button
                             variant="contained"
                             size="small"
-                            onClick={togglePlaying}
+                            onClick={handlePlayClick}
                             sx={{ minWidth: 72 }}
                         >
                             {isPlaying ? 'Pause' : 'Play'}
@@ -101,10 +106,7 @@ export function ForecastPanel({
                         min={0}
                         max={lastHour}
                         step={1}
-                        onChange={(_event, value) => {
-                            setIsPlaying(false);
-                            onHourChange(value);
-                        }}
+                        onChange={handleSliderChange}
                         aria-label="Hours after departure"
                         getAriaValueText={(value) =>
                             formatDateTime(heatmap.hours[value])

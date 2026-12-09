@@ -82,7 +82,7 @@ export function RouteMap({
         }
     }, [selectedRoute]);
 
-    function handleClick(event: MapLayerMouseEvent) {
+    function handleMapClick(event: MapLayerMouseEvent) {
         const feature = event.features?.[0];
         if (!feature || !selectedRoute) {
             setPopup(null);
@@ -108,7 +108,7 @@ export function RouteMap({
             }
             mapStyle={MAP_STYLE}
             interactiveLayerIds={['checkpoints']}
-            onClick={handleClick}
+            onClick={handleMapClick}
         >
             <NavigationControl position="top-right" />
             {heatmap && <WeatherLayer heatmap={heatmap} hour={hour} />}
