@@ -2,7 +2,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Protocol
 
+from django.conf import settings
+from django.core.cache import cache
+
 from trips.exceptions import NoRouteFound
+from trips.open_meteo import OpenMeteoWeather
 from trips.risk import (
     RiskAssessment,
     RiskLevel,
@@ -13,6 +17,7 @@ from trips.risk import (
     score_route,
 )
 from trips.routes import Location, Route, RoutePoint, place_checkpoints
+from trips.tomtom import TomTomRouting
 
 
 class RoutingProvider(Protocol):
@@ -133,3 +138,7 @@ def stretches(checkpoints: list[Checkpoint]) -> list[tuple[float, RiskLevel]]:
         miles = end.miles_from_start - start.miles_from_start
         result.append((miles, max(start.risk.level, end.risk.level)))
     return result
+
+
+def trip_planner() -> TripPlanner:
+    return TripPlanner(TomTomRouting(settings.TOMTOM_API_KEY), OpenMeteoWeather(cache))

@@ -1,0 +1,158 @@
+from datetime import timedelta
+
+import pytest
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from trips import views
+from trips.exceptions import NoRouteFound, RoutingError
+from trips.risk import Weather
+from trips.routes import Route, RoutePoint
+from trips.services import TripPlanner
+
+URL = "/api/v1/trip-plans/"
+
+ROUTE_KEYS = {
+    "recommended",
+    "travel_advised",
+    "distance_miles",
+    "duration_seconds",
+    "arrival",
+    "average_risk",
+    "miles_by_level",
+    "path",
+    "checkpoints",
+}
+CHECKPOINT_KEYS = {
+    "latitude",
+    "longitude",
+    "miles_from_start",
+    "arrival",
+    "level",
+    "reasons",
+    "wind_mph",
+    "rain_in_per_hour",
+    "snow_in_per_hour",
+}
+
+
+class FakeRouting:
+    def __init__(self, error=None):
+        self.error = error
+
+    def truck_routes(self, origin, destination, departure, load_lbs):
+        if self.error:
+            raise self.error
+        return [
+            Route([RoutePoint(40.0, -90.0, 0, 0), RoutePoint(41.0, -90.0, 60, 3600)]),
+            Route([RoutePoint(40.0, -90.0, 0, 0), RoutePoint(41.0, -89.0, 80, 5400)]),
+        ]
+
+
+class FakeWeather:
+    def weather_at(self, stops):
+        return [Weather(5, 0, 0) for _ in stops]
+
+
+@pytest.fixture
+def use_planner(monkeypatch):
+    def use(routing):
+        planner = TripPlanner(routing, FakeWeather())
+        monkeypatch.setattr(views, "trip_planner", lambda: planner)
+
+    return use
+
+
+def trip(**changes):
+    body = {
+        "origin": {"latitude": 40.0, "longitude": -90.0},
+        "destination": {"latitude": 41.0, "longitude": -90.0},
+        "departure": (timezone.now() + timedelta(hours=1)).isoformat(),
+        "load_lbs": 30_000,
+        "every_miles": 25,
+    }
+    body.update(changes)
+    return body
+
+
+def post(body):
+    return APIClient().post(URL, body, format="json")
+
+
+def test_plans_a_trip(use_planner):
+    use_planner(FakeRouting())
+    response = post(trip())
+
+    assert response.status_code == 200
+    routes = response.json()["routes"]
+    assert len(routes) == 2
+    assert set(routes[0]) == ROUTE_KEYS
+    assert set(routes[0]["checkpoints"][0]) == CHECKPOINT_KEYS
+    assert set(routes[0]["miles_by_level"]) == {
+        "low",
+        "moderate",
+        "high",
+        "severe",
+        "no_travel",
+    }
+
+
+def test_exactly_one_route_is_recommended(use_planner):
+    use_planner(FakeRouting())
+    routes = post(trip()).json()["routes"]
+    recommended = [route for route in routes if route["recommended"]]
+    assert len(recommended) == 1
+
+
+def test_path_is_longitude_then_latitude(use_planner):
+    use_planner(FakeRouting())
+    route = post(trip()).json()["routes"][0]
+    assert route["path"][0] == [-90.0, 40.0]
+
+
+@pytest.mark.parametrize(
+    ("changes", "field"),
+    [
+        ({"load_lbs": 0}, "load_lbs"),
+        ({"every_miles": 15}, "every_miles"),
+        ({"departure": "2020-01-01T08:00:00Z"}, "departure"),
+        ({"destination": None}, "destination"),
+    ],
+)
+def test_bad_input_is_rejected_per_field(use_planner, changes, field):
+    use_planner(FakeRouting())
+    response = post(trip(**changes))
+    assert response.status_code == 400
+    assert field in response.json()
+
+
+def test_departure_too_far_ahead_is_rejected(use_planner):
+    use_planner(FakeRouting())
+    far_ahead = (timezone.now() + timedelta(days=15)).isoformat()
+    response = post(trip(departure=far_ahead))
+    assert response.status_code == 400
+    assert "departure" in response.json()
+
+
+def test_same_origin_and_destination_is_rejected(use_planner):
+    use_planner(FakeRouting())
+    same = {"latitude": 40.0, "longitude": -90.0}
+    response = post(trip(origin=same, destination=same))
+    assert response.status_code == 400
+    assert "non_field_errors" in response.json()
+
+
+def test_no_road_between_places_is_422(use_planner):
+    error = NoRouteFound("No truck route connects these two places.")
+    use_planner(FakeRouting(error=error))
+    response = post(trip())
+    assert response.status_code == 422
+    assert response.json() == {"detail": "No truck route connects these two places."}
+
+
+def test_provider_failure_is_502_with_a_safe_message(use_planner):
+    error = RoutingError("The routing service returned an error.")
+    use_planner(FakeRouting(error=error))
+    response = post(trip())
+    assert response.status_code == 502
+    assert response.json() == {"detail": "The routing service returned an error."}
