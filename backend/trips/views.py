@@ -1,7 +1,8 @@
+from django.http import JsonResponse
 from rest_framework.response import Response
 from rest_framework.views import APIView, exception_handler
 
-from trips.exceptions import NoRouteFound, ProviderError
+from trips.exceptions import NoRouteFound, ProviderError, WeatherServiceBusy
 from trips.heatmap import build_heatmap
 from trips.routes import Location
 from trips.serializers import (
@@ -69,8 +70,17 @@ class HeatmapView(APIView):
 
 
 def api_exception_handler(error, context):
+    if isinstance(error, WeatherServiceBusy):
+        headers = {}
+        if error.retry_after_seconds:
+            headers["Retry-After"] = str(error.retry_after_seconds)
+        return Response({"detail": str(error)}, status=503, headers=headers)
     if isinstance(error, NoRouteFound):
         return Response({"detail": str(error)}, status=422)
     if isinstance(error, ProviderError):
         return Response({"detail": str(error)}, status=502)
     return exception_handler(error, context)
+
+
+def unknown_endpoint(request):
+    return JsonResponse({"detail": "Not found."}, status=404)

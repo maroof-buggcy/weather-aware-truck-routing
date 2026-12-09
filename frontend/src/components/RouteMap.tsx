@@ -25,7 +25,7 @@ import type {
     TripPlanResponseRouteDTO,
 } from '@/types/dto/trips';
 
-// Bundlers can't find MapLibre's worker on their own (MapLibre 6 docs).
+// Bundlers can't find MapLibre's worker on their own.
 setWorkerUrl(workerUrl);
 
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/positron';

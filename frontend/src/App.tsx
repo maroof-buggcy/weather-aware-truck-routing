@@ -31,7 +31,6 @@ export function App() {
     const [hour, setHour] = useState(0);
     const [previewIndex, setPreviewIndex] = useState<number | null>(null);
 
-    // Routes first, heatmap after.
     async function handleSubmit(trip: TripPlanRequestDTO, destination: string) {
         const newPlan = await planRoutes(trip, destination);
         if (newPlan) {
