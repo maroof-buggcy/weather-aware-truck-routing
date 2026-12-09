@@ -1,4 +1,13 @@
+import math
 from dataclasses import dataclass
+
+EARTH_RADIUS_MILES = 3958.8
+
+
+@dataclass(frozen=True)
+class Location:
+    latitude: float
+    longitude: float
 
 
 @dataclass(frozen=True)
@@ -7,6 +16,19 @@ class RoutePoint:
     longitude: float
     miles_from_start: float
     seconds_from_start: float
+
+
+@dataclass(frozen=True)
+class Route:
+    points: list[RoutePoint]
+
+    @property
+    def miles(self) -> float:
+        return self.points[-1].miles_from_start
+
+    @property
+    def duration_seconds(self) -> float:
+        return self.points[-1].seconds_from_start
 
 
 def place_checkpoints(route: list[RoutePoint], every_miles: int) -> list[RoutePoint]:
@@ -46,3 +68,19 @@ def point_between(before: RoutePoint, after: RoutePoint, miles: float) -> RouteP
 
 def part_way(start: float, end: float, share: float) -> float:
     return start + (end - start) * share
+
+
+def miles_between(start: Location, end: Location) -> float:
+    # Haversine formula: the distance between two points over the earth's surface.
+    start_latitude = math.radians(start.latitude)
+    end_latitude = math.radians(end.latitude)
+    latitude_change = end_latitude - start_latitude
+    longitude_change = math.radians(end.longitude - start.longitude)
+
+    chord = (
+        math.sin(latitude_change / 2) ** 2
+        + math.cos(start_latitude)
+        * math.cos(end_latitude)
+        * math.sin(longitude_change / 2) ** 2
+    )
+    return 2 * EARTH_RADIUS_MILES * math.asin(math.sqrt(chord))
