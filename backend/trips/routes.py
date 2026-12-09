@@ -41,7 +41,6 @@ def place_checkpoints(route: list[RoutePoint], every_miles: int) -> list[RoutePo
         step += 1
     distances.append(total_miles)
 
-    # The route is walked once: each checkpoint carries on from where the last one stopped.
     checkpoints = []
     index = 0
     last_pair = len(route) - 2
@@ -71,7 +70,7 @@ def part_way(start: float, end: float, share: float) -> float:
 
 
 def miles_between(start: Location, end: Location) -> float:
-    # Haversine formula: the distance between two points over the earth's surface.
+    # Haversine: flat maths drifts over long distances.
     start_latitude = math.radians(start.latitude)
     end_latitude = math.radians(end.latitude)
     latitude_change = end_latitude - start_latitude

@@ -107,7 +107,7 @@ def read_forecast(location: Location, hourly: dict) -> dict[str, Weather]:
 
 
 def rounded(location: Location) -> Location:
-    # About 1 km apart, close to the forecast grid size, so nearby stops share a cache entry.
+    # About 1 km, so nearby stops share a cache entry.
     return Location(round(location.latitude, 2), round(location.longitude, 2))
 
 

@@ -5,8 +5,7 @@ from rest_framework import serializers
 
 from trips.risk import RiskLevel
 
-# Open-Meteo forecasts about 15 days ahead; two of them are kept for the trip
-# itself and the 48-hour heatmap.
+# Forecasts reach ~15 days; two are kept for the drive and the heatmap.
 LATEST_DEPARTURE_DAYS = 13
 
 
@@ -96,16 +95,12 @@ class TripPlanResponseRouteSerializer(serializers.Serializer):
     distance_miles = serializers.SerializerMethodField()
     duration_seconds = serializers.IntegerField(source="risk.duration_seconds")
     arrival = serializers.DateTimeField()
-    average_risk = serializers.SerializerMethodField()
     miles_by_level = serializers.SerializerMethodField()
     path = serializers.SerializerMethodField()
     checkpoints = TripPlanResponseCheckpointSerializer(many=True)
 
     def get_distance_miles(self, route):
         return round(route.risk.total_miles, 1)
-
-    def get_average_risk(self, route):
-        return round(route.risk.average_risk, 2)
 
     def get_miles_by_level(self, route):
         miles_by_level = {}
@@ -114,7 +109,7 @@ class TripPlanResponseRouteSerializer(serializers.Serializer):
         return miles_by_level
 
     def get_path(self, route):
-        # [longitude, latitude] pairs, the order map libraries expect.
+        # Map libraries expect longitude first.
         path = []
         for point in route.points:
             path.append([round(point.longitude, 5), round(point.latitude, 5)])

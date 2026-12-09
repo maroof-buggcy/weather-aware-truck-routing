@@ -9,8 +9,9 @@ import { RouteList } from '@/components/RouteList';
 import { TripForm } from '@/components/TripForm';
 import { useHeatmap } from '@/hooks/useHeatmap';
 import { useTripPlan } from '@/hooks/useTripPlan';
+import type { TripPlanRequestDTO } from '@/types/dto/trips';
 
-// The map library is large, so it loads in its own file after the form.
+// The map library is large; load it after the form.
 const RouteMap = lazy(async () => {
     const module = await import('@/components/RouteMap');
     return { default: module.RouteMap };
@@ -19,15 +20,25 @@ const RouteMap = lazy(async () => {
 export function App() {
     const {
         plan,
-        plannedTrip,
+        destinationName,
         error,
         isLoading,
         submit,
         selectedIndex,
         selectRoute,
     } = useTripPlan();
-    const forecast = useHeatmap(plan, plannedTrip);
+    const forecast = useHeatmap();
     const [hour, setHour] = useState(0);
+    const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+
+    // Routes first, heatmap after.
+    async function handleSubmit(trip: TripPlanRequestDTO, destination: string) {
+        const newPlan = await submit(trip, destination);
+        if (newPlan) {
+            setHour(0);
+            forecast.load(newPlan, trip);
+        }
+    }
     // The slider stays smooth while the map catches up.
     const shownHour = useDeferredValue(hour);
 
@@ -52,19 +63,27 @@ export function App() {
                 }}
             >
                 <Stack spacing={3}>
-                    <Typography variant="h5" component="h1">
-                        Weather-aware truck routing
-                    </Typography>
+                    <Box>
+                        <Typography variant="h1">
+                            Weather-aware truck routing
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                            Compare truck routes by the weather you will drive
+                            into, not just the miles.
+                        </Typography>
+                    </Box>
                     <TripForm
                         isLoading={isLoading}
                         error={error}
-                        onSubmit={submit}
+                        onSubmit={handleSubmit}
                     />
                     {plan && (
                         <RouteList
                             routes={plan.routes}
+                            destinationName={destinationName}
                             selectedIndex={selectedIndex}
                             onSelect={selectRoute}
+                            onPreview={setPreviewIndex}
                         />
                     )}
                 </Stack>
@@ -81,6 +100,7 @@ export function App() {
                     <RouteMap
                         routes={plan?.routes ?? []}
                         selectedIndex={selectedIndex}
+                        previewIndex={previewIndex}
                         heatmap={forecast.heatmap}
                         hour={shownHour}
                     />

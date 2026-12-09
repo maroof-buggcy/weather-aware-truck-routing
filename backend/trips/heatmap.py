@@ -9,8 +9,7 @@ from trips.services import WeatherProvider
 GRID_SIZE = 12
 HOURS = 49  # the slider runs from hour 0 to hour 48
 PADDING_DEGREES = 0.5
-# Grid lines land on multiples of 0.25°, so nearby trips ask for the same points
-# and reuse the weather cache.
+# Snapping to 0.25° lets nearby trips share cached forecasts.
 LATTICE_DEGREES = 0.25
 
 
@@ -79,6 +78,6 @@ def grid_points(south: float, west: float, north: float, east: float) -> list[Lo
 
 
 def lattice_step(span: float) -> float:
-    # One spare row or column, because snapping the first line down can shift the grid.
+    # One spare line, as snapping can shift the grid.
     raw_step = span / (GRID_SIZE - 2)
     return math.ceil(raw_step / LATTICE_DEGREES) * LATTICE_DEGREES

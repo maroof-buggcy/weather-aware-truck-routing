@@ -1,4 +1,4 @@
-// <input type="datetime-local"> wants "2026-12-09T14:00" in the user's own time.
+// datetime-local inputs want local time without seconds.
 export function toDateTimeInputValue(date: Date): string {
     const offsetMilliseconds = date.getTimezoneOffset() * 60_000;
     const local = new Date(date.getTime() - offsetMilliseconds);

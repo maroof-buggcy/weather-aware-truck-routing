@@ -22,7 +22,7 @@ MIDDLEWARE = [
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 
-# No database: trips are worked out per request and never saved.
+# Nothing is stored.
 DATABASES = {}
 
 LANGUAGE_CODE = "en-us"
@@ -32,7 +32,7 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 
-# The default keeps only 300 entries; one heatmap alone caches a few thousand forecast hours.
+# Default 300 is too small: one heatmap caches thousands of forecast hours.
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",

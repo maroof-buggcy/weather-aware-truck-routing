@@ -1,10 +1,8 @@
-import pytest
-
 from trips.risk import RiskLevel, RouteRisk, recommend, score_route
 
 
 def route(
-    *, no_travel=0.0, severe=0.0, high=0.0, low=100.0, minutes=60
+    *, no_travel=0.0, severe=0.0, high=0.0, moderate=0.0, low=100.0, minutes=60
 ) -> RouteRisk:
     return RouteRisk(
         duration_seconds=minutes * 60,
@@ -12,6 +10,7 @@ def route(
             RiskLevel.NO_TRAVEL: no_travel,
             RiskLevel.SEVERE: severe,
             RiskLevel.HIGH: high,
+            RiskLevel.MODERATE: moderate,
             RiskLevel.LOW: low,
         },
     )
@@ -26,13 +25,6 @@ def test_score_route_adds_up_miles_per_level():
     assert scored.miles_at(RiskLevel.HIGH) == 25
     assert scored.miles_at(RiskLevel.SEVERE) == 0
     assert scored.total_miles == 60
-
-
-def test_average_risk_is_weighted_by_miles():
-    scored = score_route(
-        [(10, RiskLevel.LOW), (30, RiskLevel.HIGH)], duration_seconds=3600
-    )
-    assert scored.average_risk == pytest.approx(1.5)
 
 
 def test_no_travel_miles_count_before_severe_miles():
@@ -53,10 +45,17 @@ def test_same_severe_miles_then_fewest_high_miles():
     assert recommend([more_high, less_high]) is less_high
 
 
-def test_same_severe_and_high_then_lowest_average_risk():
-    shorter_calm_stretch = route(severe=10, high=10, low=20)
-    longer_calm_stretch = route(severe=10, high=10, low=200, minutes=240)
-    assert recommend([shorter_calm_stretch, longer_calm_stretch]) is longer_calm_stretch
+def test_same_severe_and_high_then_fewest_moderate_miles():
+    more_moderate = route(high=10, moderate=40)
+    less_moderate = route(high=10, moderate=15, minutes=120)
+    assert recommend([more_moderate, less_moderate]) is less_moderate
+
+
+def test_extra_calm_miles_do_not_make_a_longer_route_look_safer():
+    # Seattle to Spokane, 2026-12-09: both routes had 50 moderate miles.
+    direct = route(moderate=50, low=232, minutes=270)
+    detour = route(moderate=50, low=313, minutes=360)
+    assert recommend([direct, detour]) is direct
 
 
 def test_equal_risk_then_shortest_travel_time():

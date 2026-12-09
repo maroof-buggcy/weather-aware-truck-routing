@@ -13,7 +13,7 @@ import type {
     TripPlanRequestDTO,
 } from '@/types/dto/trips';
 
-// Must match LATEST_DEPARTURE_DAYS and the load limits in the backend serializers.
+// Must match the backend serializers.
 const LATEST_DEPARTURE_DAYS = 13;
 const MAX_LOAD_LBS = 80_000;
 const CHECKPOINT_SPACINGS = [10, 25, 50];
@@ -21,7 +21,7 @@ const CHECKPOINT_SPACINGS = [10, 25, 50];
 type TripFormProps = {
     isLoading: boolean;
     error: ApiError | null;
-    onSubmit: (trip: TripPlanRequestDTO) => void;
+    onSubmit: (trip: TripPlanRequestDTO, destinationName: string) => void;
 };
 
 export function TripForm({ isLoading, error, onSubmit }: TripFormProps) {
@@ -48,16 +48,22 @@ export function TripForm({ isLoading, error, onSubmit }: TripFormProps) {
             return;
         }
         setPlaceNotPicked(false);
-        onSubmit({
-            origin: { latitude: origin.latitude, longitude: origin.longitude },
-            destination: {
-                latitude: destination.latitude,
-                longitude: destination.longitude,
+        onSubmit(
+            {
+                origin: {
+                    latitude: origin.latitude,
+                    longitude: origin.longitude,
+                },
+                destination: {
+                    latitude: destination.latitude,
+                    longitude: destination.longitude,
+                },
+                departure: new Date(departure).toISOString(),
+                load_lbs: Number(loadLbs),
+                every_miles: everyMiles,
             },
-            departure: new Date(departure).toISOString(),
-            load_lbs: Number(loadLbs),
-            every_miles: everyMiles,
-        });
+            destination.name,
+        );
     }
 
     const fieldErrors = error?.fieldErrors;

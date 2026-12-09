@@ -23,3 +23,7 @@ export const RISK_COLORS: Record<RiskLevelDTO, string> = {
     severe: '#dc2626',
     no_travel: '#7e22ce',
 };
+
+export function riskRank(level: RiskLevelDTO): number {
+    return RISK_LEVELS.indexOf(level);
+}

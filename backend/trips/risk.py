@@ -36,8 +36,7 @@ class RiskAssessment:
     reasons: tuple[str, ...]
 
 
-# A value that sits on a shared boundary (e.g. 0.25 in/hr) takes the higher level.
-# The brief's top rain and snow bands are strict (> 1.00, > 3.0), so those use >.
+# A boundary value takes the higher level; the brief's top rain and snow bands are strict.
 
 
 def wind_level(mph: float) -> RiskLevel:
@@ -123,26 +122,17 @@ class RouteRisk:
         return sum(self.miles_by_level.values())
 
     @property
-    def average_risk(self) -> float:
-        if self.total_miles == 0:
-            return 0.0
-        weighted_total = 0.0
-        for level, miles in self.miles_by_level.items():
-            weighted_total += level * miles
-        return weighted_total / self.total_miles
-
-    @property
     def travel_advised(self) -> bool:
         return self.miles_at(RiskLevel.NO_TRAVEL) == 0
 
     @property
     def rank_key(self) -> tuple[float, float, float, float, int]:
-        # Rounded so a few feet of difference doesn't decide between two routes.
+        # Miles, not shares: extra calm miles must not make a detour win.
         return (
             round(self.miles_at(RiskLevel.NO_TRAVEL), 1),
             round(self.miles_at(RiskLevel.SEVERE), 1),
             round(self.miles_at(RiskLevel.HIGH), 1),
-            round(self.average_risk, 2),
+            round(self.miles_at(RiskLevel.MODERATE), 1),
             self.duration_seconds,
         )
 

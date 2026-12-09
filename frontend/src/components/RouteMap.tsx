@@ -8,14 +8,16 @@ import Map, {
     type MapLayerMouseEvent,
     type MapRef,
 } from 'react-map-gl/maplibre';
-import { setWorkerUrl } from 'maplibre-gl';
+import { setWorkerUrl, type ExpressionSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 
 import { WeatherLayer } from '@/components/WeatherLayer';
 import { formatDateTime } from '@/lib/format';
 import { boundsOfRoutes } from '@/lib/geo';
+import { colors } from '@/theme';
 import { RISK_COLORS, RISK_LABELS } from '@/lib/risk';
 import type {
     HeatmapResponseDTO,
@@ -26,13 +28,13 @@ import type {
 // Bundlers can't find MapLibre's worker on their own (MapLibre 6 docs).
 setWorkerUrl(workerUrl);
 
-// Free vector tiles, no API key.
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const UNITED_STATES = { longitude: -96, latitude: 39, zoom: 3.5 };
 
 type RouteMapProps = {
     routes: TripPlanResponseRouteDTO[];
     selectedIndex: number;
+    previewIndex: number | null;
     heatmap: HeatmapResponseDTO | null;
     hour: number;
 };
@@ -40,6 +42,7 @@ type RouteMapProps = {
 export function RouteMap({
     routes,
     selectedIndex,
+    previewIndex,
     heatmap,
     hour,
 }: RouteMapProps) {
@@ -50,16 +53,23 @@ export function RouteMap({
     } | null>(null);
 
     const selectedRoute = routes[selectedIndex];
-    const lines = useMemo(
-        () => routeLines(routes, selectedIndex),
-        [routes, selectedIndex],
-    );
+    // Shapes are sent once; selection only changes colour rules.
+    const lines = useMemo(() => routeLines(routes), [routes]);
+    const isSelected: ExpressionSpecification = [
+        '==',
+        ['get', 'index'],
+        selectedIndex,
+    ];
+    const isPreviewed: ExpressionSpecification = [
+        '==',
+        ['get', 'index'],
+        previewIndex ?? -1,
+    ];
     const points = useMemo(
         () => checkpointPoints(selectedRoute),
         [selectedRoute],
     );
 
-    // A popup from another route stays hidden.
     const openCheckpoint =
         popup && popup.route === selectedRoute ? popup.checkpoint : null;
 
@@ -104,21 +114,47 @@ export function RouteMap({
             {heatmap && <WeatherLayer heatmap={heatmap} hour={hour} />}
             <Source id="routes" type="geojson" data={lines}>
                 <Layer
+                    id="route-edges"
+                    type="line"
+                    filter={isSelected}
+                    layout={{ 'line-join': 'round', 'line-cap': 'round' }}
+                    paint={{
+                        'line-color': colors.signWhite,
+                        'line-width': 10,
+                    }}
+                />
+                <Layer
                     id="route-lines"
                     type="line"
                     layout={{
                         'line-join': 'round',
                         'line-cap': 'round',
-                        'line-sort-key': ['get', 'order'],
+                        'line-sort-key': [
+                            'case',
+                            isSelected,
+                            2,
+                            isPreviewed,
+                            1,
+                            0,
+                        ],
                     }}
                     paint={{
                         'line-color': [
                             'case',
-                            ['get', 'selected'],
-                            '#1d4ed8',
-                            '#94a3b8',
+                            isSelected,
+                            colors.asphalt,
+                            isPreviewed,
+                            colors.highwayGreen,
+                            colors.shoulderGrey,
                         ],
-                        'line-width': ['case', ['get', 'selected'], 5, 3],
+                        'line-width': [
+                            'case',
+                            isSelected,
+                            6,
+                            isPreviewed,
+                            5,
+                            3,
+                        ],
                     }}
                 />
             </Source>
@@ -161,15 +197,27 @@ function CheckpointDetails({
             >
                 {RISK_LABELS[checkpoint.level]} risk
             </Typography>
-            <Typography variant="body2">
-                Mile {Math.round(checkpoint.miles_from_start)} ·{' '}
+            <Typography variant="body2" sx={{ mb: 0.5 }}>
+                Mile {Math.round(checkpoint.miles_from_start)}, reached{' '}
                 {formatDateTime(checkpoint.arrival)}
             </Typography>
-            <Typography variant="body2">
-                Wind {Math.round(checkpoint.wind_mph)} mph · rain{' '}
-                {checkpoint.rain_in_per_hour} in/h · snow{' '}
-                {checkpoint.snow_in_per_hour} in/h
-            </Typography>
+            <Box
+                component="dl"
+                sx={{
+                    display: 'grid',
+                    gridTemplateColumns: 'auto auto',
+                    columnGap: 2,
+                    m: 0,
+                    '& dd': { m: 0, textAlign: 'right' },
+                }}
+            >
+                <dt>Wind</dt>
+                <dd>{Math.round(checkpoint.wind_mph)} mph</dd>
+                <dt>Rain</dt>
+                <dd>{checkpoint.rain_in_per_hour} in/h</dd>
+                <dt>Snow</dt>
+                <dd>{checkpoint.snow_in_per_hour} in/h</dd>
+            </Box>
             {checkpoint.reasons.map((reason) => (
                 <Typography key={reason} variant="body2">
                     {reason}
@@ -179,17 +227,12 @@ function CheckpointDetails({
     );
 }
 
-function routeLines(
-    routes: TripPlanResponseRouteDTO[],
-    selectedIndex: number,
-): FeatureCollection {
+function routeLines(routes: TripPlanResponseRouteDTO[]): FeatureCollection {
     const features = [];
     for (let index = 0; index < routes.length; index++) {
-        const isSelected = index === selectedIndex;
         features.push({
             type: 'Feature' as const,
-            // The selected route is drawn last, on top of the others.
-            properties: { selected: isSelected, order: isSelected ? 1 : 0 },
+            properties: { index },
             geometry: {
                 type: 'LineString' as const,
                 coordinates: routes[index].path,

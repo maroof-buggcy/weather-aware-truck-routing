@@ -7,7 +7,6 @@ import type {
     TripPlanResponseDTO,
 } from '@/types/dto/trips';
 
-// Django REST framework sends field errors as { field: ["message"] }.
 export type FieldErrors = Record<string, unknown>;
 
 export class ApiError extends Error {

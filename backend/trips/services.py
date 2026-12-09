@@ -109,7 +109,7 @@ class TripPlanner:
                 all_stops.append((location, arrival))
             stops_per_route.append(stops)
 
-        # One weather lookup covers every checkpoint of every route.
+        # One call for all routes.
         weather_for_all = self.weather.weather_at(all_stops)
 
         checkpoints_per_route = []
@@ -131,8 +131,9 @@ class TripPlanner:
             checkpoints_per_route.append(checkpoints)
         return checkpoints_per_route
 
+
 def stretches(checkpoints: list[Checkpoint]) -> list[tuple[float, RiskLevel]]:
-    # A stretch of road is as risky as the worse of the two checkpoints around it.
+    # A stretch takes the worse of its two ends.
     result = []
     for start, end in zip(checkpoints, checkpoints[1:]):
         miles = end.miles_from_start - start.miles_from_start

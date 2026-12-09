@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { ApiError, fetchHeatmap } from '@/lib/api';
 import { areaOfRoutes } from '@/lib/geo';
@@ -8,58 +8,41 @@ import type {
     TripPlanResponseDTO,
 } from '@/types/dto/trips';
 
-// The heatmap loads after the routes, so the routes show up without waiting.
-export function useHeatmap(
-    plan: TripPlanResponseDTO | null,
-    trip: TripPlanRequestDTO | null,
-) {
+export function useHeatmap() {
     const [heatmap, setHeatmap] = useState<HeatmapResponseDTO | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(false);
+    const lastRequest = useRef<AbortController | null>(null);
 
-    useEffect(() => {
-        if (!plan || !trip) {
-            return;
-        }
+    async function load(plan: TripPlanResponseDTO, trip: TripPlanRequestDTO) {
+        lastRequest.current?.abort();
         const controller = new AbortController();
+        lastRequest.current = controller;
 
-        async function load(
-            loadedPlan: TripPlanResponseDTO,
-            loadedTrip: TripPlanRequestDTO,
-        ) {
-            setIsLoading(true);
-            setHeatmap(null);
-            setError(null);
-            try {
-                const area = areaOfRoutes(loadedPlan.routes);
-                setHeatmap(
-                    await fetchHeatmap(
-                        {
-                            ...area,
-                            departure: loadedTrip.departure,
-                            load_lbs: loadedTrip.load_lbs,
-                        },
-                        controller.signal,
-                    ),
-                );
-            } catch (caught) {
-                if (controller.signal.aborted) {
-                    return;
-                }
-                if (!(caught instanceof ApiError)) {
-                    throw caught;
-                }
-                setError(caught.message);
-            } finally {
-                if (!controller.signal.aborted) {
-                    setIsLoading(false);
-                }
+        setHeatmap(null);
+        setError(null);
+        setIsLoading(true);
+        try {
+            const area = areaOfRoutes(plan.routes);
+            const result = await fetchHeatmap(
+                { ...area, departure: trip.departure, load_lbs: trip.load_lbs },
+                controller.signal,
+            );
+            setHeatmap(result);
+        } catch (caught) {
+            if (controller.signal.aborted) {
+                return;
+            }
+            if (!(caught instanceof ApiError)) {
+                throw caught;
+            }
+            setError(caught.message);
+        } finally {
+            if (!controller.signal.aborted) {
+                setIsLoading(false);
             }
         }
+    }
 
-        load(plan, trip);
-        return () => controller.abort();
-    }, [plan, trip]);
-
-    return { heatmap, error, isLoading };
+    return { heatmap, error, isLoading, load };
 }

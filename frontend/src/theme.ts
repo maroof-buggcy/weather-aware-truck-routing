@@ -1,12 +1,33 @@
 import { createTheme } from '@mui/material/styles';
 
+export const colors = {
+    highwayGreen: '#0e5a3a',
+    signWhite: '#ffffff',
+    asphalt: '#22272b',
+    concrete: '#edefea',
+    laneYellow: '#f5b700',
+    shoulderGrey: '#9aa3a8',
+};
+
 export const theme = createTheme({
     palette: {
-        primary: { main: '#1d4ed8' },
-        background: { default: '#f6f7f9' },
+        primary: { main: colors.highwayGreen },
+        secondary: { main: colors.laneYellow, contrastText: colors.asphalt },
+        text: { primary: colors.asphalt },
+        background: { default: colors.concrete },
     },
     typography: {
-        fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+        fontFamily: '"Overpass Variable", system-ui, sans-serif',
+        button: { textTransform: 'none', fontWeight: 700 },
+        h1: { fontSize: '1.6rem', fontWeight: 800, lineHeight: 1.15 },
+        h2: { fontSize: '1.1rem', fontWeight: 700 },
     },
-    shape: { borderRadius: 8 },
+    shape: { borderRadius: 6 },
+    components: {
+        MuiCssBaseline: {
+            styleOverrides: {
+                body: { fontVariantNumeric: 'tabular-nums' },
+            },
+        },
+    },
 });

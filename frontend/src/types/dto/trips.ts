@@ -1,6 +1,3 @@
-// Hand-written copies of the backend serializers in backend/trips/serializers.py.
-// Keys match the JSON exactly.
-
 export type RiskLevelDTO = 'low' | 'moderate' | 'high' | 'severe' | 'no_travel';
 
 export type PlaceSearchResponsePlaceDTO = {
@@ -44,7 +41,6 @@ export type TripPlanResponseRouteDTO = {
     distance_miles: number;
     duration_seconds: number;
     arrival: string;
-    average_risk: number;
     miles_by_level: Record<RiskLevelDTO, number>;
     path: [number, number][];
     checkpoints: TripPlanResponseCheckpointDTO[];

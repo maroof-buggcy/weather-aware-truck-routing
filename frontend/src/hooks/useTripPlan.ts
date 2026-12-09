@@ -8,44 +8,48 @@ import type {
 
 export function useTripPlan() {
     const [plan, setPlan] = useState<TripPlanResponseDTO | null>(null);
-    const [plannedTrip, setPlannedTrip] = useState<TripPlanRequestDTO | null>(
-        null,
-    );
     const [error, setError] = useState<ApiError | null>(null);
     const [isLoading, setIsLoading] = useState(false);
     const [chosenIndex, setChosenIndex] = useState<number | null>(null);
+    const [destinationName, setDestinationName] = useState('');
 
-    async function submit(trip: TripPlanRequestDTO) {
+    async function submit(
+        trip: TripPlanRequestDTO,
+        destination: string,
+    ): Promise<TripPlanResponseDTO | null> {
         setIsLoading(true);
         setError(null);
         try {
-            setPlan(await planTrip(trip));
-            setPlannedTrip(trip);
+            const newPlan = await planTrip(trip);
+            setPlan(newPlan);
+            setDestinationName(destination);
             setChosenIndex(null);
+            return newPlan;
         } catch (caught) {
             if (!(caught instanceof ApiError)) {
                 throw caught;
             }
             setError(caught);
+            return null;
         } finally {
             setIsLoading(false);
         }
     }
 
-    // Until the driver picks a route, the recommended one is shown.
     let selectedIndex = 0;
     if (chosenIndex !== null) {
         selectedIndex = chosenIndex;
     } else if (plan) {
-        selectedIndex = Math.max(
-            0,
-            plan.routes.findIndex((route) => route.recommended),
-        );
+        for (let index = 0; index < plan.routes.length; index++) {
+            if (plan.routes[index].recommended) {
+                selectedIndex = index;
+            }
+        }
     }
 
     return {
         plan,
-        plannedTrip,
+        destinationName,
         error,
         isLoading,
         submit,

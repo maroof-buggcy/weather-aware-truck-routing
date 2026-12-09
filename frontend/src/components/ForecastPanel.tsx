@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
 import Box from '@mui/material/Box';
 import LinearProgress from '@mui/material/LinearProgress';
 import Paper from '@mui/material/Paper';
@@ -18,6 +20,8 @@ type ForecastPanelProps = {
     onHourChange: (hour: number) => void;
 };
 
+const PLAY_STEP_MILLISECONDS = 500;
+
 export function ForecastPanel({
     heatmap,
     isLoading,
@@ -25,6 +29,30 @@ export function ForecastPanel({
     hour,
     onHourChange,
 }: ForecastPanelProps) {
+    const [isPlaying, setIsPlaying] = useState(false);
+    const lastHour = heatmap ? heatmap.hours.length - 1 : 0;
+
+    useEffect(() => {
+        if (!isPlaying) {
+            return;
+        }
+        const timer = setTimeout(() => {
+            if (hour >= lastHour) {
+                setIsPlaying(false);
+            } else {
+                onHourChange(hour + 1);
+            }
+        }, PLAY_STEP_MILLISECONDS);
+        return () => clearTimeout(timer);
+    }, [isPlaying, hour, lastHour, onHourChange]);
+
+    function togglePlaying() {
+        if (!isPlaying && hour >= lastHour) {
+            onHourChange(0);
+        }
+        setIsPlaying(!isPlaying);
+    }
+
     return (
         <Paper
             elevation={3}
@@ -49,16 +77,34 @@ export function ForecastPanel({
             {error && <Alert severity="warning">{error}</Alert>}
             {heatmap && (
                 <>
-                    <Typography variant="subtitle2">
-                        Weather risk at {formatDateTime(heatmap.hours[hour])}
-                        {hour > 0 && ` (${hour} h after departure)`}
-                    </Typography>
+                    <Stack
+                        direction="row"
+                        spacing={2}
+                        sx={{ alignItems: 'center' }}
+                    >
+                        <Button
+                            variant="contained"
+                            size="small"
+                            onClick={togglePlaying}
+                            sx={{ minWidth: 72 }}
+                        >
+                            {isPlaying ? 'Pause' : 'Play'}
+                        </Button>
+                        <Typography variant="subtitle2">
+                            Weather risk at{' '}
+                            {formatDateTime(heatmap.hours[hour])}
+                            {hour > 0 && `, ${hour} h after departure`}
+                        </Typography>
+                    </Stack>
                     <Slider
                         value={hour}
                         min={0}
-                        max={heatmap.hours.length - 1}
+                        max={lastHour}
                         step={1}
-                        onChange={(_event, value) => onHourChange(value)}
+                        onChange={(_event, value) => {
+                            setIsPlaying(false);
+                            onHourChange(value);
+                        }}
                         aria-label="Hours after departure"
                         getAriaValueText={(value) =>
                             formatDateTime(heatmap.hours[value])
@@ -79,7 +125,7 @@ function Legend() {
             useFlexGap
             sx={{ flexWrap: 'wrap' }}
         >
-            {RISK_LEVELS.slice(1).map((level) => (
+            {RISK_LEVELS.filter((level) => level !== 'low').map((level) => (
                 <Stack
                     key={level}
                     direction="row"

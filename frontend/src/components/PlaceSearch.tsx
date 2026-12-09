@@ -9,6 +9,17 @@ import type { PlaceSearchResponsePlaceDTO } from '@/types/dto/trips';
 const MIN_QUERY_LENGTH = 2;
 const TYPING_PAUSE_MILLISECONDS = 300;
 
+const FREIGHT_HUBS: PlaceSearchResponsePlaceDTO[] = [
+    { name: 'Chicago, IL', latitude: 41.8832, longitude: -87.6324 },
+    { name: 'Dallas, TX', latitude: 32.778, longitude: -96.7962 },
+    { name: 'Atlanta, GA', latitude: 33.749, longitude: -84.388 },
+    { name: 'Los Angeles, CA', latitude: 34.0522, longitude: -118.2437 },
+    { name: 'Memphis, TN', latitude: 35.1495, longitude: -90.049 },
+    { name: 'Indianapolis, IN', latitude: 39.7684, longitude: -86.1581 },
+    { name: 'Kansas City, MO', latitude: 39.0997, longitude: -94.5786 },
+    { name: 'Denver, CO', latitude: 39.7392, longitude: -104.9903 },
+];
+
 type PlaceSearchProps = {
     label: string;
     value: PlaceSearchResponsePlaceDTO | null;
@@ -29,7 +40,7 @@ export function PlaceSearch({
     const query = useDebounce(text.trim(), TYPING_PAUSE_MILLISECONDS);
 
     useEffect(() => {
-        // Picking a place puts its name in the box; no need to search for it.
+        // A picked place's name needs no search.
         if (query.length < MIN_QUERY_LENGTH || query === value?.name) {
             return;
         }
@@ -61,7 +72,9 @@ export function PlaceSearch({
     }, [query, value?.name]);
 
     let options = places;
-    if (value && !places.includes(value)) {
+    if (text.trim().length < MIN_QUERY_LENGTH) {
+        options = FREIGHT_HUBS;
+    } else if (value && !places.includes(value)) {
         options = [value, ...places];
     }
 
@@ -72,6 +85,7 @@ export function PlaceSearch({
             onChange={(_event, place) => onChange(place)}
             inputValue={text}
             onInputChange={(_event, newText) => setText(newText)}
+            // TomTom already filtered; MUI's filter would hide fuzzy matches.
             filterOptions={(unfiltered) => unfiltered}
             getOptionLabel={(place) => place.name}
             getOptionKey={(place) => `${place.latitude},${place.longitude}`}
@@ -80,11 +94,7 @@ export function PlaceSearch({
                 option.longitude === selected.longitude
             }
             loading={isLoading}
-            noOptionsText={
-                text.trim().length < MIN_QUERY_LENGTH
-                    ? 'Type a city or address'
-                    : 'No places found'
-            }
+            noOptionsText="No places found"
             renderInput={(params) => (
                 <TextField
                     {...params}

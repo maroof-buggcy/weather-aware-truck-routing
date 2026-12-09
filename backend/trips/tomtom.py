@@ -23,7 +23,7 @@ METERS_PER_MILE = 1609.344
 NO_ROUTE_CODES = {"NO_ROUTE_FOUND", "MAP_MATCHING_FAILURE"}
 
 PLACES_PER_SEARCH = 5
-# Typed searches repeat a lot ("chic", "chica", ...) and places don't move.
+# Places don't move and typed searches repeat.
 SEARCH_CACHE_SECONDS = 24 * 60 * 60
 
 
@@ -152,8 +152,7 @@ def read_route(route_data: dict) -> Route:
         for point in leg["points"]:
             locations.append(Location(point["latitude"], point["longitude"]))
 
-    # TomTom gives distance and time for only some points (progress),
-    # so the points in between are filled in by their distance along the road.
+    # TomTom times only some points; the rest are filled in by distance.
     progress = route_data["progress"]
     points = []
     for start, end in zip(progress, progress[1:]):

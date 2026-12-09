@@ -12,7 +12,7 @@ type WeatherLayerProps = {
 };
 
 export function WeatherLayer({ heatmap, hour }: WeatherLayerProps) {
-    // The squares are built once; moving the slider only swaps the colour rule.
+    // Built once; the slider only swaps the colour rule.
     const squares = useMemo(() => gridSquares(heatmap), [heatmap]);
 
     return (
@@ -20,7 +20,7 @@ export function WeatherLayer({ heatmap, hour }: WeatherLayerProps) {
             <Layer
                 id="weather-squares"
                 type="fill"
-                beforeId="route-lines"
+                beforeId="route-edges"
                 paint={{
                     'fill-color': colorForHour(hour),
                     'fill-opacity': 0.4,
@@ -31,7 +31,6 @@ export function WeatherLayer({ heatmap, hour }: WeatherLayerProps) {
 }
 
 function colorForHour(hour: number): ExpressionSpecification {
-    // Low risk stays clear so only weather worth noticing is painted.
     return [
         'match',
         ['get', `hour_${hour}`],
@@ -47,7 +46,7 @@ function colorForHour(hour: number): ExpressionSpecification {
     ];
 }
 
-// MapLibre turns array properties into text, so each hour is its own property.
+// MapLibre stringifies arrays, so each hour gets its own property.
 function gridSquares(heatmap: HeatmapResponseDTO): FeatureCollection<Polygon> {
     const cells = heatmap.cells;
     const first = cells[0];
