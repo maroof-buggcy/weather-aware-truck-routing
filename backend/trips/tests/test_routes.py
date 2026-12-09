@@ -1,6 +1,6 @@
 import pytest
 
-from trips.routes import RoutePoint, place_checkpoints
+from trips.routes import RoutePoint, place_checkpoints, simplify_path
 
 # A straight 100-mile road heading north, driven at 60 mph.
 HUNDRED_MILE_ROUTE = [
@@ -46,3 +46,27 @@ def test_start_and_destination_match_the_route_ends():
     checkpoints = place_checkpoints(HUNDRED_MILE_ROUTE, every_miles=25)
     assert checkpoints[0] == HUNDRED_MILE_ROUTE[0]
     assert checkpoints[-1] == HUNDRED_MILE_ROUTE[-1]
+
+
+def path_point(latitude, longitude):
+    return RoutePoint(latitude, longitude, miles_from_start=0, seconds_from_start=0)
+
+
+def test_simplify_drops_points_on_a_straight_line_and_keeps_the_ends():
+    straight = [path_point(40 + step / 100, -90.0) for step in range(101)]
+    assert simplify_path(straight, tolerance_miles=0.0125) == [straight[0], straight[-1]]
+
+
+def test_simplify_keeps_a_corner():
+    corner = [path_point(40.0, -90.0), path_point(40.5, -90.0), path_point(40.5, -89.5)]
+    assert simplify_path(corner, tolerance_miles=0.0125) == corner
+
+
+def test_simplify_drops_a_wobble_smaller_than_the_tolerance():
+    wobbly = [path_point(40.0, -90.0), path_point(40.5, -90.00005), path_point(41.0, -90.0)]
+    assert simplify_path(wobbly, tolerance_miles=0.0125) == [wobbly[0], wobbly[-1]]
+
+
+def test_simplify_measures_a_loop_from_its_start():
+    loop = [path_point(40.0, -90.0), path_point(40.5, -90.0), path_point(40.0, -90.0)]
+    assert simplify_path(loop, tolerance_miles=0.0125) == loop

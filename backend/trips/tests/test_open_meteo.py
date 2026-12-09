@@ -34,6 +34,7 @@ class FakeOpenMeteo:
         hourly = {
             "time": times,
             "wind_speed_10m": [10 + int(time[11:13]) for time in times],
+            "wind_gusts_10m": [30] * len(times),
             "rain": [0.2] * len(times),
             "showers": [0.1] * len(times),
             "snowfall": [None] * len(times),
@@ -70,6 +71,7 @@ def test_reads_wind_rain_and_snow(server, weather):
     assert result.wind_mph == 22
     assert result.rain_in_per_hour == pytest.approx(0.3)
     assert result.snow_in_per_hour == 0.0
+    assert result.gust_mph == 30
 
 
 def test_uses_the_nearest_hour(server, weather):

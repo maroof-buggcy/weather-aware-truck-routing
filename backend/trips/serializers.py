@@ -4,6 +4,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from trips.risk import RiskLevel
+from trips.routes import simplify_path
 from trips.tomtom import EMPTY_TRUCK_LBS, ROUTE_OPTIONS
 
 # Forecasts reach ~15 days; two are kept for the drive and the heatmap.
@@ -11,6 +12,7 @@ LATEST_DEPARTURE_DAYS = 13
 LEGAL_GROSS_LBS = 80_000
 MAX_LOAD_LBS = LEGAL_GROSS_LBS - EMPTY_TRUCK_LBS
 MAX_CHECKPOINTS_PER_ROUTE = 400
+PATH_TOLERANCE_MILES = 0.0125
 
 
 class LocationRequestSerializer(serializers.Serializer):
@@ -71,6 +73,7 @@ class TripPlanResponseCheckpointSerializer(serializers.Serializer):
     level = serializers.SerializerMethodField()
     reasons = serializers.ListField(source="risk.reasons", child=serializers.CharField())
     wind_mph = serializers.FloatField(source="weather.wind_mph")
+    gust_mph = serializers.FloatField(source="weather.gust_mph")
     rain_in_per_hour = serializers.FloatField(source="weather.rain_in_per_hour")
     snow_in_per_hour = serializers.FloatField(source="weather.snow_in_per_hour")
 
@@ -87,6 +90,21 @@ class TripPlanResponseCheckpointSerializer(serializers.Serializer):
         return level_name(checkpoint.risk.level)
 
 
+class TripPlanResponseStretchSerializer(serializers.Serializer):
+    from_mile = serializers.SerializerMethodField()
+    to_mile = serializers.SerializerMethodField()
+    level = serializers.SerializerMethodField()
+
+    def get_from_mile(self, stretch):
+        return round(stretch.from_mile, 1)
+
+    def get_to_mile(self, stretch):
+        return round(stretch.to_mile, 1)
+
+    def get_level(self, stretch):
+        return level_name(stretch.level)
+
+
 class TripPlanResponseRouteSerializer(serializers.Serializer):
     recommended = serializers.BooleanField()
     recommendation_reason = serializers.CharField(allow_null=True)
@@ -95,8 +113,10 @@ class TripPlanResponseRouteSerializer(serializers.Serializer):
     duration_seconds = serializers.IntegerField(source="risk.duration_seconds")
     arrival = serializers.DateTimeField()
     miles_by_level = serializers.SerializerMethodField()
+    average_risk = serializers.SerializerMethodField()
     path = serializers.SerializerMethodField()
     checkpoints = TripPlanResponseCheckpointSerializer(many=True)
+    stretches = TripPlanResponseStretchSerializer(many=True)
 
     def get_distance_miles(self, route):
         return round(route.risk.total_miles, 1)
@@ -107,10 +127,13 @@ class TripPlanResponseRouteSerializer(serializers.Serializer):
             miles_by_level[level_name(level)] = round(route.risk.miles_at(level), 1)
         return miles_by_level
 
+    def get_average_risk(self, route):
+        return round(route.risk.average_risk, 2)
+
     def get_path(self, route):
         # Map libraries expect longitude first.
         path = []
-        for point in route.points:
+        for point in simplify_path(route.points, PATH_TOLERANCE_MILES):
             path.append([round(point.longitude, 5), round(point.latitude, 5)])
         return path
 

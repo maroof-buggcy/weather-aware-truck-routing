@@ -23,8 +23,10 @@ ROUTE_KEYS = {
     "duration_seconds",
     "arrival",
     "miles_by_level",
+    "average_risk",
     "path",
     "checkpoints",
+    "stretches",
 }
 CHECKPOINT_KEYS = {
     "latitude",
@@ -34,6 +36,7 @@ CHECKPOINT_KEYS = {
     "level",
     "reasons",
     "wind_mph",
+    "gust_mph",
     "rain_in_per_hour",
     "snow_in_per_hour",
 }
@@ -95,6 +98,7 @@ def test_plans_a_trip(use_planner):
     assert len(routes) == 2
     assert set(routes[0]) == ROUTE_KEYS
     assert set(routes[0]["checkpoints"][0]) == CHECKPOINT_KEYS
+    assert set(routes[0]["stretches"][0]) == {"from_mile", "to_mile", "level"}
     assert set(routes[0]["miles_by_level"]) == {
         "low",
         "moderate",
@@ -168,6 +172,14 @@ def test_provider_failure_is_502_with_a_safe_message(use_planner):
     response = post(trip())
     assert response.status_code == 502
     assert response.json() == {"detail": "The routing service returned an error."}
+
+
+def test_unexpected_error_is_json_500_without_internal_details(use_planner):
+    use_planner(FakeRouting(error=KeyError("internal detail /srv/secret.py")))
+    response = post(trip())
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Something went wrong on our side. Try again."}
+    assert "internal detail" not in response.content.decode()
 
 
 def heatmap_request(**changes):

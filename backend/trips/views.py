@@ -1,3 +1,5 @@
+import logging
+
 from django.http import JsonResponse
 from rest_framework.response import Response
 from rest_framework.views import APIView, exception_handler
@@ -14,6 +16,8 @@ from trips.serializers import (
     TripPlanResponseSerializer,
 )
 from trips.services import place_search, trip_planner, weather_provider
+
+logger = logging.getLogger(__name__)
 
 
 class PlaceSearchView(APIView):
@@ -79,7 +83,12 @@ def api_exception_handler(error, context):
         return Response({"detail": str(error)}, status=422)
     if isinstance(error, ProviderError):
         return Response({"detail": str(error)}, status=502)
-    return exception_handler(error, context)
+
+    response = exception_handler(error, context)
+    if response is None:
+        logger.exception("Unexpected error in %s", context["view"].__class__.__name__)
+        return Response({"detail": "Something went wrong on our side. Try again."}, status=500)
+    return response
 
 
 def unknown_endpoint(request):

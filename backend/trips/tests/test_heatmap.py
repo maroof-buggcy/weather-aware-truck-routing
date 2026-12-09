@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from trips.heatmap import HOURS, build_heatmap, cell_step, corridor_cells
+from trips.heatmap import HOURS, MAX_CELLS, build_heatmap, corridor_cells, corridor_within_budget
 from trips.risk import RiskLevel, Weather
 from trips.routes import Location
 
@@ -22,17 +22,33 @@ class FakeWeather:
         return [self.weather for _ in stops]
 
 
-def test_cell_size_lands_on_quarter_degrees():
-    assert cell_step([39.7, 41.9]) == 0.25
-    assert cell_step([25.0, 49.0]) == 2.0
-    assert cell_step([40.0, 40.0]) == 0.25
+SEATTLE_TO_MIAMI = [Location(47.6, -122.3), Location(25.8, -80.2)]
+LOS_ANGELES_TO_NEW_YORK = [
+    Location(34.05, -118.24),
+    Location(39.74, -104.99),
+    Location(40.71, -74.0),
+]
+
+
+def test_short_trips_get_the_finest_cells():
+    latitude_step, longitude_step, _ = corridor_within_budget([CHICAGO_TO_INDIANAPOLIS])
+    assert (latitude_step, longitude_step) == (0.25, 0.25)
+
+
+def test_long_trips_stay_within_the_cell_budget():
+    _, _, cells = corridor_within_budget([LOS_ANGELES_TO_NEW_YORK])
+    assert len(cells) <= MAX_CELLS
+
+
+def test_cells_are_widened_to_look_square():
+    latitude_step, longitude_step, _ = corridor_within_budget([LOS_ANGELES_TO_NEW_YORK])
+    assert longitude_step > latitude_step
+    assert (latitude_step * 4).is_integer()
+    assert (longitude_step * 4).is_integer()
 
 
 def test_cells_follow_the_road_not_the_whole_box():
-    diagonal = [Location(47.6, -122.3), Location(25.8, -80.2)]
-    latitude_step = cell_step([47.6, 25.8])
-    longitude_step = cell_step([-122.3, -80.2])
-    cells = corridor_cells([diagonal], latitude_step, longitude_step)
+    _, _, cells = corridor_within_budget([SEATTLE_TO_MIAMI])
 
     for cell in cells:
         near_north_east_corner = cell.latitude > 42 and cell.longitude > -90
