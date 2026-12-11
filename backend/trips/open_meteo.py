@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import requests
 from django.core.cache.backends.base import BaseCache
 
-from trips.exceptions import WeatherError, WeatherServiceBusy
+from trips.exceptions import BeyondForecast, WeatherError, WeatherServiceBusy
 from trips.http_client import session
 from trips.risk import Weather
 from trips.routes import Location
@@ -18,6 +18,7 @@ CACHE_SECONDS = 30 * 60
 LOCATIONS_PER_REQUEST = 100
 GRID_STEPS = (0.01, 0.05, 0.1, 0.25, 0.5)
 MAX_LOCATIONS_PER_LOOKUP = 300
+FORECAST_DAYS = 16
 
 
 class OpenMeteoWeather:
@@ -26,36 +27,59 @@ class OpenMeteoWeather:
 
     def weather_at(self, stops: list[tuple[Location, datetime]]) -> list[Weather]:
         step = grid_step(stops)
-        keys = []
+        # Rain, snow and gusts are totals for the hour before each time; wind is a reading at it.
+        lookups = []
         for location, time in stops:
-            keys.append(cache_key(snap(location, step), nearest_hour(time)))
+            lookups.append((snap(location, step), nearest_hour(time), hour_after(time)))
 
-        found = self.cache.get_many(keys)
+        needed = {}
+        for location, wind_hour, rain_hour in lookups:
+            needed[cache_key(location, wind_hour)] = (location, wind_hour)
+            needed[cache_key(location, rain_hour)] = (location, rain_hour)
+
+        rain_hours = []
+        for _, _, rain_hour in lookups:
+            rain_hours.append(rain_hour)
+        if max(rain_hours) > last_forecast_hour():
+            raise BeyondForecast(
+                "This trip ends after the last day of the weather forecast. "
+                "Choose an earlier departure."
+            )
+
+        found = self.cache.get_many(list(needed))
         missing = []
-        for stop, key in zip(stops, keys):
+        for key, location_and_hour in needed.items():
             if key not in found:
-                missing.append(stop)
+                missing.append(location_and_hour)
 
         if missing:
-            fetched = self.fetch(missing, step)
+            fetched = self.fetch(missing)
             self.cache.set_many(fetched, CACHE_SECONDS)
             found.update(fetched)
 
         weather = []
-        for key in keys:
-            if key not in found:
+        for location, wind_hour, rain_hour in lookups:
+            at_hour = found.get(cache_key(location, wind_hour))
+            hour_ahead = found.get(cache_key(location, rain_hour))
+            if at_hour is None or hour_ahead is None:
                 raise WeatherError("No forecast is available for that time yet.")
-            weather.append(found[key])
+            weather.append(
+                Weather(
+                    wind_mph=at_hour.wind_mph,
+                    rain_in_per_hour=hour_ahead.rain_in_per_hour,
+                    snow_in_per_hour=hour_ahead.snow_in_per_hour,
+                    gust_mph=hour_ahead.gust_mph,
+                )
+            )
         return weather
 
-    def fetch(self, stops: list[tuple[Location, datetime]], step: float) -> dict[str, Weather]:
+    def fetch(self, lookups: list[tuple[Location, datetime]]) -> dict[str, Weather]:
         locations = []
         hours = []
-        for location, time in stops:
-            snapped = snap(location, step)
-            if snapped not in locations:
-                locations.append(snapped)
-            hours.append(nearest_hour(time))
+        for location, hour in lookups:
+            if location not in locations:
+                locations.append(location)
+            hours.append(hour)
 
         batches = []
         for start in range(0, len(locations), LOCATIONS_PER_REQUEST):
@@ -161,6 +185,16 @@ def snap(location: Location, step: float) -> Location:
 def nearest_hour(time: datetime) -> datetime:
     time = time.astimezone(UTC) + timedelta(minutes=30)
     return time.replace(minute=0, second=0, microsecond=0)
+
+
+def hour_after(time: datetime) -> datetime:
+    time = time.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    return time + timedelta(hours=1)
+
+
+def last_forecast_hour() -> datetime:
+    today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    return today + timedelta(days=FORECAST_DAYS) - timedelta(hours=1)
 
 
 def cache_key(location: Location, hour: datetime) -> str:

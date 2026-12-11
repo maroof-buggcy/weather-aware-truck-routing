@@ -6,7 +6,7 @@ from rest_framework import serializers
 from trips.risk import RiskLevel
 from trips.tomtom import EMPTY_TRUCK_LBS, ROUTE_OPTIONS
 
-# Forecasts reach ~15 days; two are kept for the drive and the heatmap.
+# Open-Meteo forecasts 16 days; the last two leave room for the 48-hour heatmap.
 LATEST_DEPARTURE_DAYS = 13
 LEGAL_GROSS_LBS = 80_000
 MAX_LOAD_LBS = LEGAL_GROSS_LBS - EMPTY_TRUCK_LBS

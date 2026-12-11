@@ -15,6 +15,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     # Route shapes are large; responses hold no secrets, so gzip is safe.
     "django.middleware.gzip.GZipMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -32,6 +33,13 @@ USE_I18N = False
 USE_TZ = True
 
 STATIC_URL = "static/"
+
+# Only the production image has a built frontend; Vite hashes every name in assets/.
+FRONTEND_DIST = BASE_DIR / "frontend_dist"
+if FRONTEND_DIST.is_dir():
+    WHITENOISE_ROOT = FRONTEND_DIST
+    WHITENOISE_INDEX_FILE = True
+    WHITENOISE_IMMUTABLE_FILE_TEST = r"^/assets/"
 
 # Default 300 is too small: one heatmap caches thousands of forecast hours.
 CACHES = {
@@ -54,9 +62,12 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [],
     "UNAUTHENTICATED_USER": None,
     "EXCEPTION_HANDLER": "trips.views.api_exception_handler",
+    # Behind a host's proxy set this to 1, or clients could pick their own address.
+    "NUM_PROXIES": int(os.environ.get("NUM_PROXIES", "0")),
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
     "DEFAULT_THROTTLE_RATES": {
         "planning": os.environ.get("PLANNING_RATE", "60/hour"),
+        "heatmap": os.environ.get("HEATMAP_RATE", "60/hour"),
         "places": os.environ.get("PLACE_SEARCH_RATE", "600/hour"),
     },
 }

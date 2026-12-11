@@ -22,3 +22,7 @@ class PlaceSearchError(ProviderError):
 
 class NoRouteFound(Exception):
     pass
+
+
+class BeyondForecast(Exception):
+    pass

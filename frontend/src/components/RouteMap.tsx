@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { FeatureCollection, LineString } from 'geojson';
+import type { Feature, FeatureCollection, LineString, Point } from 'geojson';
 import Map, {
     Layer,
     Marker,
@@ -22,7 +22,8 @@ import {
     formatMiles,
     formatWind,
 } from '@/lib/format';
-import { boundsOfRoutes, positionAt } from '@/lib/geo';
+import { timeAtHour } from '@/lib/dates';
+import { boundsOfRoutes, labelledCheckpoints, positionAt } from '@/lib/geo';
 import { colors } from '@/theme';
 import { RISK_COLORS, RISK_LABELS, riskSummary } from '@/lib/risk';
 import type {
@@ -36,6 +37,9 @@ setWorkerUrl(workerUrl);
 
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const UNITED_STATES = { longitude: -96, latitude: 39, zoom: 3.5 };
+const ETA_LABELS = 5;
+// Room for the time labels, which are wider than the route's end points.
+const ROUTE_PADDING = 100;
 
 type RouteMapProps = {
     routes: TripPlanResponseRouteDTO[];
@@ -63,6 +67,7 @@ export function RouteMap({
     const mapRef = useRef<MapRef>(null);
     const [popup, setPopup] = useState<MapPopup | null>(null);
     const [cursor, setCursor] = useState('');
+    const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
     const selectedRoute = routes[selectedIndex];
     // Shapes are sent once; selection only changes colour rules.
@@ -96,10 +101,19 @@ export function RouteMap({
     }, [routes, selectedIndex]);
 
     const openPopup = popup && popup.route === selectedRoute ? popup : null;
+    const hovered =
+        hoveredIndex === null
+            ? undefined
+            : selectedRoute?.checkpoints[hoveredIndex];
+    const etaLabels = useMemo(
+        () =>
+            selectedRoute ? labelledCheckpoints(selectedRoute, ETA_LABELS) : [],
+        [selectedRoute],
+    );
 
     let truck: [number, number] | null = null;
     if (selectedRoute && heatmap) {
-        truck = positionAt(selectedRoute, new Date(heatmap.hours[hour]));
+        truck = positionAt(selectedRoute, timeAtHour(heatmap.hours, hour));
     }
     const start = selectedRoute?.path[0];
     const end = selectedRoute?.path[selectedRoute.path.length - 1];
@@ -107,11 +121,25 @@ export function RouteMap({
     useEffect(() => {
         if (selectedRoute) {
             mapRef.current?.fitBounds(boundsOfRoutes([selectedRoute]), {
-                padding: 60,
+                padding: ROUTE_PADDING,
                 duration: 600,
             });
         }
     }, [selectedRoute]);
+
+    function handleMouseMove(event: MapLayerMouseEvent) {
+        const feature = event.features?.[0];
+        if (feature?.layer.id === 'checkpoints') {
+            setHoveredIndex(Number(feature.properties.index));
+        } else {
+            setHoveredIndex(null);
+        }
+    }
+
+    function handleMouseLeave() {
+        setCursor('');
+        setHoveredIndex(null);
+    }
 
     function handleMapClick(event: MapLayerMouseEvent) {
         const feature = event.features?.[0];
@@ -144,7 +172,7 @@ export function RouteMap({
                 selectedRoute
                     ? {
                           bounds: boundsOfRoutes([selectedRoute]),
-                          fitBoundsOptions: { padding: 60 },
+                          fitBoundsOptions: { padding: ROUTE_PADDING },
                       }
                     : UNITED_STATES
             }
@@ -152,7 +180,8 @@ export function RouteMap({
             interactiveLayerIds={['checkpoints', 'route-targets']}
             onClick={handleMapClick}
             onMouseEnter={() => setCursor('pointer')}
-            onMouseLeave={() => setCursor('')}
+            onMouseLeave={handleMouseLeave}
+            onMouseMove={handleMouseMove}
             cursor={cursor}
         >
             <NavigationControl position="top-right" />
@@ -235,6 +264,31 @@ export function RouteMap({
                     <Pin label="B" title="Destination" />
                 </Marker>
             )}
+            {etaLabels.map((checkpoint) => (
+                <Marker
+                    key={checkpoint.miles_from_start}
+                    longitude={checkpoint.longitude}
+                    latitude={checkpoint.latitude}
+                    anchor="bottom"
+                    offset={[0, -14]}
+                    style={{ pointerEvents: 'none' }}
+                >
+                    <Box
+                        sx={{
+                            px: 0.75,
+                            borderRadius: 1,
+                            bgcolor: colors.signWhite,
+                            border: 1,
+                            borderColor: 'divider',
+                            fontSize: 12,
+                            fontWeight: 600,
+                            whiteSpace: 'nowrap',
+                        }}
+                    >
+                        {formatDateTime(checkpoint.arrival)}
+                    </Box>
+                </Marker>
+            ))}
             {truck && (
                 <Marker longitude={truck[0]} latitude={truck[1]}>
                     <Box
@@ -250,6 +304,21 @@ export function RouteMap({
                         }}
                     />
                 </Marker>
+            )}
+            {hovered && hovered !== openPopup?.checkpoint && (
+                <Popup
+                    longitude={hovered.longitude}
+                    latitude={hovered.latitude}
+                    closeButton={false}
+                    closeOnClick={false}
+                    offset={10}
+                >
+                    <Typography variant="body2">
+                        {RISK_LABELS[hovered.level]} at mile{' '}
+                        {Math.round(hovered.miles_from_start)},{' '}
+                        {formatDateTime(hovered.arrival)}
+                    </Typography>
+                </Popup>
             )}
             {openPopup && (
                 <Popup
@@ -369,13 +438,13 @@ function stretchLines(
     if (!route) {
         return { type: 'FeatureCollection', features: [] };
     }
-    const features = [];
+    const features: Feature<LineString>[] = [];
     for (const stretch of route.stretches) {
         features.push({
-            type: 'Feature' as const,
+            type: 'Feature',
             properties: { color: RISK_COLORS[stretch.level] },
             geometry: {
-                type: 'LineString' as const,
+                type: 'LineString',
                 coordinates: route.path.slice(
                     stretch.first_point,
                     stretch.last_point + 1,
@@ -389,13 +458,13 @@ function stretchLines(
 function routeLines(
     routes: TripPlanResponseRouteDTO[],
 ): FeatureCollection<LineString> {
-    const features = [];
+    const features: Feature<LineString>[] = [];
     for (let index = 0; index < routes.length; index++) {
         features.push({
-            type: 'Feature' as const,
+            type: 'Feature',
             properties: { index },
             geometry: {
-                type: 'LineString' as const,
+                type: 'LineString',
                 coordinates: routes[index].path,
             },
         });
@@ -405,16 +474,16 @@ function routeLines(
 
 function checkpointPoints(
     routes: TripPlanResponseRouteDTO[],
-): FeatureCollection {
-    const features = [];
+): FeatureCollection<Point> {
+    const features: Feature<Point>[] = [];
     for (const route of routes) {
         for (let index = 0; index < route.checkpoints.length; index++) {
             const checkpoint = route.checkpoints[index];
             features.push({
-                type: 'Feature' as const,
+                type: 'Feature',
                 properties: { index, color: RISK_COLORS[checkpoint.level] },
                 geometry: {
-                    type: 'Point' as const,
+                    type: 'Point',
                     coordinates: [checkpoint.longitude, checkpoint.latitude],
                 },
             });

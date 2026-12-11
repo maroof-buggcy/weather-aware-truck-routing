@@ -6,7 +6,7 @@ from rest_framework.test import APIClient
 from rest_framework.throttling import ScopedRateThrottle
 
 from trips import views
-from trips.exceptions import NoRouteFound, RoutingError, WeatherServiceBusy
+from trips.exceptions import BeyondForecast, NoRouteFound, RoutingError, WeatherServiceBusy
 from trips.heatmap import HOURS
 from trips.risk import Weather
 from trips.routes import Location, Route, RoutePoint
@@ -71,6 +71,12 @@ def use_planner(monkeypatch):
         monkeypatch.setattr(views, "trip_planner", trip_planner)
 
     return use
+
+
+@pytest.fixture
+def two_per_hour(monkeypatch):
+    rates = {"planning": "2/hour", "heatmap": "2/hour", "places": "2/hour"}
+    monkeypatch.setattr(ScopedRateThrottle, "THROTTLE_RATES", rates)
 
 
 def trip(**changes):
@@ -231,14 +237,57 @@ def test_heatmap_rejects_bad_routes(monkeypatch, routes):
     assert "routes" in response.json()
 
 
-def test_planning_is_rate_limited(use_planner, monkeypatch):
+def test_planning_is_rate_limited_with_a_wait_in_minutes(use_planner, two_per_hour):
     use_planner(FakeRouting())
-    monkeypatch.setattr(
-        ScopedRateThrottle, "THROTTLE_RATES", {"planning": "2/hour", "places": "2/hour"}
-    )
     assert post(trip()).status_code == 200
     assert post(trip()).status_code == 200
-    assert post(trip()).status_code == 429
+    response = post(trip())
+    assert response.status_code == 429
+    assert response.json() == {
+        "detail": "Too many requests from this address. Try again in 60 minutes."
+    }
+    assert response["Retry-After"] == "3600"
+
+
+def test_a_made_up_forwarded_address_does_not_reset_the_limit(use_planner, two_per_hour):
+    use_planner(FakeRouting())
+    for address in ("1.1.1.1", "2.2.2.2"):
+        response = APIClient().post(URL, trip(), format="json", HTTP_X_FORWARDED_FOR=address)
+        assert response.status_code == 200
+    response = APIClient().post(URL, trip(), format="json", HTTP_X_FORWARDED_FOR="3.3.3.3")
+    assert response.status_code == 429
+
+
+def test_api_answers_are_never_cached(use_planner):
+    use_planner(FakeRouting())
+    assert "no-store" in post(trip())["Cache-Control"]
+    assert "no-store" in APIClient().get("/api/v1/nothing-here/")["Cache-Control"]
+
+
+def test_rejected_input_does_not_use_up_the_limit(use_planner, two_per_hour):
+    use_planner(FakeRouting())
+    for _ in range(3):
+        assert post(trip(load_lbs=0)).status_code == 400
+    assert post(trip()).status_code == 200
+
+
+def test_heatmaps_have_their_own_limit(use_planner, two_per_hour, monkeypatch):
+    use_planner(FakeRouting())
+    monkeypatch.setattr(views, "weather_provider", FakeWeather)
+    post(trip())
+    post(trip())
+    assert post_heatmap(heatmap_request()).status_code == 200
+
+
+def test_trip_past_the_forecast_is_422(use_planner):
+    class ShortForecast:
+        def weather_at(self, stops):
+            raise BeyondForecast("This trip ends after the last day of the weather forecast.")
+
+    use_planner(FakeRouting(), ShortForecast())
+    response = post(trip())
+    assert response.status_code == 422
+    assert "forecast" in response.json()["detail"]
 
 
 class FakePlaces:

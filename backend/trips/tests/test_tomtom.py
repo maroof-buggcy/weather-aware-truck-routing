@@ -32,6 +32,29 @@ ROUTE_DATA = {
 }
 
 
+def route_data(meters, seconds):
+    return {
+        "legs": [
+            {
+                "points": [
+                    {"latitude": 40.0, "longitude": -90.0},
+                    {"latitude": 40.3, "longitude": -90.0},
+                ]
+            }
+        ],
+        "progress": [
+            {"pointIndex": 0, "distanceInMeters": 0, "travelTimeInSeconds": 0},
+            {"pointIndex": 1, "distanceInMeters": meters, "travelTimeInSeconds": seconds},
+        ],
+    }
+
+
+FAST = route_data(33_000, 1800)
+FAST_AGAIN = route_data(33_100, 1805)
+ECO = route_data(36_000, 2000)
+SHORT = route_data(31_000, 2100)
+
+
 class FakeResponse:
     def __init__(self, status_code, body):
         self.status_code = status_code
@@ -47,6 +70,14 @@ def fake_get(status_code, body, captured=None):
         if captured is not None:
             captured.update(params)
         return FakeResponse(status_code, body)
+
+    return get
+
+
+def routes_by_type(bodies, calls):
+    def get(url, params, timeout):
+        calls.append(params["routeType"])
+        return FakeResponse(200, {"routes": bodies[params["routeType"]]})
 
     return get
 
@@ -78,9 +109,31 @@ def test_asks_for_a_truck_route_with_the_load_weight(monkeypatch):
     assert captured["departAt"] == "2026-12-10T15:00:00+00:00"
 
 
-def test_returns_every_route(monkeypatch):
-    routes = plan(monkeypatch, fake_get(200, {"routes": [ROUTE_DATA, ROUTE_DATA]}))
-    assert len(routes) == 2
+def test_three_routes_take_one_request(monkeypatch):
+    calls = []
+    bodies = {"fastest": [FAST, ECO, SHORT]}
+    routes = plan(monkeypatch, routes_by_type(bodies, calls))
+    assert len(routes) == 3
+    assert calls == ["fastest"]
+
+
+def test_missing_routes_come_from_other_route_types_without_repeats(monkeypatch):
+    calls = []
+    bodies = {"fastest": [FAST], "eco": [FAST_AGAIN, ECO], "short": [SHORT, ECO]}
+    routes = plan(monkeypatch, routes_by_type(bodies, calls))
+
+    assert [round(route.duration_seconds) for route in routes] == [1800, 2000, 2100]
+    assert calls == ["fastest", "eco", "short"]
+
+
+def test_a_failed_extra_request_keeps_the_routes_found(monkeypatch):
+    def get(url, params, timeout):
+        if params["routeType"] == "fastest":
+            return FakeResponse(200, {"routes": [FAST]})
+        return FakeResponse(500, {"error": "boom"})
+
+    routes = plan(monkeypatch, get)
+    assert len(routes) == 1
 
 
 @pytest.mark.parametrize("code", ["NO_ROUTE_FOUND", "MAP_MATCHING_FAILURE"])
@@ -162,7 +215,7 @@ def test_same_trip_reuses_the_routes(monkeypatch, request):
 
     def get(url, params, timeout):
         calls.append(params)
-        return FakeResponse(200, {"routes": [ROUTE_DATA]})
+        return FakeResponse(200, {"routes": [FAST, ECO, SHORT]})
 
     cache = LocMemCache(request.node.name, {})
     first = plan(monkeypatch, get, cache=cache)

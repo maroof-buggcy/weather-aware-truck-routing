@@ -14,7 +14,16 @@ type WeatherLayerProps = {
 export function WeatherLayer({ heatmap, hour }: WeatherLayerProps) {
     // Built once; the slider only swaps the colour rule.
     const squares = useMemo(() => gridSquares(heatmap), [heatmap]);
-    const level: ExpressionSpecification = ['get', `hour_${hour}`];
+
+    // MapLibre can't fade colours read from data, so the slider blends two hours.
+    const before = Math.floor(hour);
+    const after = Math.min(before + 1, heatmap.hours.length - 1);
+    const share = hour - before;
+    const level: ExpressionSpecification = [
+        '+',
+        ['*', 1 - share, ['get', `hour_${before}`]],
+        ['*', share, ['get', `hour_${after}`]],
+    ];
 
     return (
         <Source id="weather" type="geojson" data={squares}>
@@ -23,9 +32,14 @@ export function WeatherLayer({ heatmap, hour }: WeatherLayerProps) {
                 type="fill"
                 beforeId="route-edges"
                 paint={{
+                    // Antialiased edges overlap and draw seams between squares.
+                    'fill-antialias': false,
                     'fill-color': [
-                        'match',
+                        'interpolate',
+                        ['linear'],
                         level,
+                        0,
+                        RISK_COLORS.low,
                         1,
                         RISK_COLORS.moderate,
                         2,
@@ -34,10 +48,17 @@ export function WeatherLayer({ heatmap, hour }: WeatherLayerProps) {
                         RISK_COLORS.severe,
                         4,
                         RISK_COLORS.no_travel,
-                        RISK_COLORS.low,
                     ],
                     // Low risk stays faint so the covered corridor still shows.
-                    'fill-opacity': ['match', level, 0, 0.12, 0.4],
+                    'fill-opacity': [
+                        'interpolate',
+                        ['linear'],
+                        level,
+                        0,
+                        0.12,
+                        1,
+                        0.4,
+                    ],
                 }}
             />
         </Source>

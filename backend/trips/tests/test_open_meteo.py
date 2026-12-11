@@ -5,7 +5,7 @@ import requests
 from django.core.cache.backends.locmem import LocMemCache
 
 from trips import open_meteo
-from trips.exceptions import WeatherError, WeatherServiceBusy
+from trips.exceptions import BeyondForecast, WeatherError, WeatherServiceBusy
 from trips.open_meteo import MAX_LOCATIONS_PER_LOOKUP, OpenMeteoWeather, grid_step
 from trips.routes import Location
 
@@ -14,7 +14,7 @@ INDIANAPOLIS = Location(39.7684, -86.1581)
 NOON = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
 
 
-# Answers like Open-Meteo: every hour asked for, with wind = 10 + the hour.
+# Answers like Open-Meteo: every hour asked for, with wind = 10 + the hour and rain = hour / 100.
 class FakeOpenMeteo:
     def __init__(self):
         self.calls = []
@@ -35,7 +35,7 @@ class FakeOpenMeteo:
             "time": times,
             "wind_speed_10m": [10 + int(time[11:13]) for time in times],
             "wind_gusts_10m": [30] * len(times),
-            "rain": [0.2] * len(times),
+            "rain": [int(time[11:13]) / 100 for time in times],
             "showers": [0.1] * len(times),
             "snowfall": [None] * len(times),
         }
@@ -69,7 +69,7 @@ def weather(request):
 def test_reads_wind_rain_and_snow(server, weather):
     [result] = weather.weather_at([(CHICAGO, NOON)])
     assert result.wind_mph == 22
-    assert result.rain_in_per_hour == pytest.approx(0.3)
+    assert result.rain_in_per_hour == pytest.approx(0.13 + 0.1)
     assert result.snow_in_per_hour == 0.0
     assert result.gust_mph == 30
 
@@ -79,6 +79,24 @@ def test_uses_the_nearest_hour(server, weather):
     after_half_past = NOON + timedelta(minutes=31)
     results = weather.weather_at([(CHICAGO, before_half_past), (CHICAGO, after_half_past)])
     assert [result.wind_mph for result in results] == [22, 23]
+
+
+def test_rain_is_read_for_the_hour_the_truck_drives_into(server, weather):
+    results = weather.weather_at(
+        [(CHICAGO, NOON + timedelta(minutes=10)), (CHICAGO, NOON + timedelta(minutes=50))]
+    )
+    assert [result.wind_mph for result in results] == [22, 23]
+    assert [result.rain_in_per_hour for result in results] == [
+        pytest.approx(0.13 + 0.1),
+        pytest.approx(0.13 + 0.1),
+    ]
+
+
+def test_a_trip_past_the_forecast_is_refused_without_asking(server, weather):
+    too_late = datetime.now(UTC) + timedelta(days=16)
+    with pytest.raises(BeyondForecast):
+        weather.weather_at([(CHICAGO, NOON), (INDIANAPOLIS, too_late)])
+    assert server.calls == []
 
 
 def test_asks_in_the_units_the_risk_rules_use(server, weather):

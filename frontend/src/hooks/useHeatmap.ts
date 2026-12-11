@@ -53,7 +53,7 @@ export function useHeatmap() {
                 throw caught;
             }
             const seconds = caught.retryAfterSeconds;
-            if (seconds && !isRetry) {
+            if (caught.status === 503 && seconds && !isRetry) {
                 setError(
                     `The weather service is busy. Trying again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}…`,
                 );

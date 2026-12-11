@@ -62,6 +62,12 @@ def test_a_clearly_lower_average_risk_wins_even_if_slower():
     assert best_of([more_moderate, less_moderate]) is less_moderate
 
 
+def test_a_few_moderate_miles_lose_to_an_all_low_route_one_minute_slower():
+    some_moderate = route(moderate=99, low=901, minutes=600)
+    all_low = route(low=1000, minutes=601)
+    assert best_of([some_moderate, all_low]) is all_low
+
+
 def test_denver_to_chicago_detour_does_not_win_on_extra_calm_miles():
     direct = route(moderate=170, low=835.7, minutes=937)
     detour = route(moderate=190, low=1148.6, minutes=1280)

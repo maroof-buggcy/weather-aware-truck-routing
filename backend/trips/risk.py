@@ -159,7 +159,7 @@ RANKING_STEPS = (
     RankingStep("Avoids weather where trucks shouldn't travel", blocked, 0, ""),
     RankingStep("Fewest severe-weather miles", severe_miles, 0.1, "miles"),
     RankingStep("Fewest high-risk miles", high_miles, 0.1, "miles"),
-    RankingStep("Lowest average weather risk", average_risk, 0.1, "risk"),
+    RankingStep("Lowest average weather risk", average_risk, 0.05, "risk"),
     RankingStep("Same weather risk, shortest drive", drive_seconds, 0, "seconds"),
 )
 

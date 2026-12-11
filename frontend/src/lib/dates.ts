@@ -16,3 +16,7 @@ export function daysFromNow(days: number): Date {
     date.setDate(date.getDate() + days);
     return date;
 }
+
+export function timeAtHour(hours: string[], hour: number): Date {
+    return new Date(new Date(hours[0]).getTime() + hour * 3_600_000);
+}

@@ -16,8 +16,12 @@ logger = logging.getLogger(__name__)
 ROUTE_URL = "https://api.tomtom.com/routing/1/calculateRoute/{origin}:{destination}/json"
 SEARCH_URL = "https://api.tomtom.com/search/2/search/{query}.json"
 TIMEOUT_SECONDS = 15
+ROUTE_TIMEOUT_SECONDS = 30
 
 ROUTE_OPTIONS = 3
+# Not "shortest": TomTom warns it can time out on long trips.
+EXTRA_ROUTE_TYPES = ("eco", "short")
+SAME_ROAD_SHARE = 0.01
 EMPTY_TRUCK_LBS = 35_000
 TRUCK_TOP_SPEED_KMH = 105  # 65 mph
 KG_PER_LB = 0.45359237
@@ -67,6 +71,27 @@ class TomTomRouting:
         departure: datetime,
         load_lbs: int,
     ) -> list[Route]:
+        routes = self.request(origin, destination, departure, load_lbs, "fastest")
+        for route_type in EXTRA_ROUTE_TYPES:
+            if len(routes) >= ROUTE_OPTIONS:
+                break
+            try:
+                extra = self.request(origin, destination, departure, load_lbs, route_type)
+            except (RoutingError, NoRouteFound):
+                break
+            for route in extra:
+                if len(routes) < ROUTE_OPTIONS and is_new_road(route, routes):
+                    routes.append(route)
+        return routes
+
+    def request(
+        self,
+        origin: Location,
+        destination: Location,
+        departure: datetime,
+        load_lbs: int,
+        route_type: str,
+    ) -> list[Route]:
         url = ROUTE_URL.format(
             origin=f"{origin.latitude},{origin.longitude}",
             destination=f"{destination.latitude},{destination.longitude}",
@@ -79,13 +104,14 @@ class TomTomRouting:
             "vehicleMaxSpeed": TRUCK_TOP_SPEED_KMH,
             "departAt": departure.isoformat(),
             "traffic": "true",
+            "routeType": route_type,
             "maxAlternatives": ROUTE_OPTIONS - 1,
             "routeRepresentation": "polyline",
             "extendedRouteRepresentation": ["distance", "travelTime"],
         }
 
         try:
-            response = session.get(url, params=params, timeout=TIMEOUT_SECONDS)
+            response = session.get(url, params=params, timeout=ROUTE_TIMEOUT_SECONDS)
         except requests.RequestException as error:
             raise RoutingError("The routing service could not be reached.") from error
 
@@ -152,6 +178,18 @@ class TomTomPlaces:
                 )
             )
         return places
+
+
+def is_new_road(route: Route, known: list[Route]) -> bool:
+    for other in known:
+        miles_gap = abs(route.miles - other.miles)
+        seconds_gap = abs(route.duration_seconds - other.duration_seconds)
+        if (
+            miles_gap <= SAME_ROAD_SHARE * other.miles
+            and seconds_gap <= SAME_ROAD_SHARE * other.duration_seconds
+        ):
+            return False
+    return True
 
 
 def place_name(result: dict) -> str:

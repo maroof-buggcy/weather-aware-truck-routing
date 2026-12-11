@@ -1,4 +1,7 @@
-import type { TripPlanResponseRouteDTO } from '@/types/dto/trips';
+import type {
+    TripPlanResponseCheckpointDTO,
+    TripPlanResponseRouteDTO,
+} from '@/types/dto/trips';
 
 export function boundsOfRoutes(
     routes: TripPlanResponseRouteDTO[],
@@ -72,4 +75,20 @@ function pointAlong(road: [number, number][], share: number): [number, number] {
         }
     }
     return road[road.length - 1];
+}
+
+export function labelledCheckpoints(
+    route: TripPlanResponseRouteDTO,
+    count: number,
+): TripPlanResponseCheckpointDTO[] {
+    const checkpoints = route.checkpoints;
+    const last = checkpoints.length - 1;
+    const step = Math.max(1, Math.ceil(last / count));
+
+    const labelled = [];
+    for (let index = step; index < last; index += step) {
+        labelled.push(checkpoints[index]);
+    }
+    labelled.push(checkpoints[last]);
+    return labelled;
 }
