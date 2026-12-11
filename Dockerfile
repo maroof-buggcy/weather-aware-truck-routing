@@ -1,11 +1,11 @@
-FROM node:26-alpine AS frontend
+FROM public.ecr.aws/docker/library/node:26-alpine AS frontend
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM python:3.15-alpine
+FROM public.ecr.aws/docker/library/python:3.15-alpine
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY backend/requirements.txt ./
