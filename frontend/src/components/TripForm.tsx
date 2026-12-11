@@ -42,19 +42,20 @@ export function TripForm({ isLoading, error, onSubmit }: TripFormProps) {
     const [loadLbs, setLoadLbs] = useState('30000');
     const [everyMiles, setEveryMiles] = useState(25);
     const [triedToSubmit, setTriedToSubmit] = useState(false);
-    const [departureLimits] = useState(() => ({
-        earliest: toDateTimeInputValue(new Date()),
-        latest: toDateTimeInputValue(daysFromNow(LATEST_DEPARTURE_DAYS)),
-    }));
+    const [departureLimits, setDepartureLimits] = useState(
+        departureLimitsFromNow,
+    );
 
     function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         setTriedToSubmit(true);
+        const currentLimits = departureLimitsFromNow();
+        setDepartureLimits(currentLimits);
         if (
             !origin ||
             !destination ||
             checkLoad(loadLbs) ||
-            checkDeparture(departure, departureLimits)
+            checkDeparture(departure, currentLimits)
         ) {
             return;
         }
@@ -153,6 +154,13 @@ export function TripForm({ isLoading, error, onSubmit }: TripFormProps) {
             </Button>
         </Stack>
     );
+}
+
+function departureLimitsFromNow(): DepartureLimits {
+    return {
+        earliest: toDateTimeInputValue(new Date()),
+        latest: toDateTimeInputValue(daysFromNow(LATEST_DEPARTURE_DAYS)),
+    };
 }
 
 function checkLoad(loadLbs: string): string | undefined {

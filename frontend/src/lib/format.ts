@@ -17,5 +17,10 @@ export function formatDateTime(isoText: string): string {
         weekday: 'short',
         hour: 'numeric',
         minute: '2-digit',
+        timeZoneName: 'short',
     });
+}
+
+export function formatWind(mph: number): string {
+    return `${Math.round(mph * 10) / 10} mph`;
 }

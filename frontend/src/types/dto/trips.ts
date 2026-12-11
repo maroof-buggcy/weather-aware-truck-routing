@@ -31,8 +31,16 @@ export type TripPlanResponseCheckpointDTO = {
     level: RiskLevelDTO;
     reasons: string[];
     wind_mph: number;
+    gust_mph: number;
     rain_in_per_hour: number;
     snow_in_per_hour: number;
+};
+
+// A stretch runs from path[first_point] to path[last_point].
+export type TripPlanResponseStretchDTO = {
+    level: RiskLevelDTO;
+    first_point: number;
+    last_point: number;
 };
 
 export type TripPlanResponseRouteDTO = {
@@ -43,8 +51,11 @@ export type TripPlanResponseRouteDTO = {
     duration_seconds: number;
     arrival: string;
     miles_by_level: Record<RiskLevelDTO, number>;
+    // Per mile, from 0 (low) to 4 (no travel).
+    average_risk: number;
     path: [number, number][];
     checkpoints: TripPlanResponseCheckpointDTO[];
+    stretches: TripPlanResponseStretchDTO[];
 };
 
 export type TripPlanResponseDTO = {

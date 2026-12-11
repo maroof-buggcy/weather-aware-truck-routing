@@ -6,7 +6,7 @@ from rest_framework.test import APIClient
 from rest_framework.throttling import ScopedRateThrottle
 
 from trips import views
-from trips.exceptions import NoRouteFound, RoutingError
+from trips.exceptions import BeyondForecast, NoRouteFound, RoutingError, WeatherServiceBusy
 from trips.heatmap import HOURS
 from trips.risk import Weather
 from trips.routes import Location, Route, RoutePoint
@@ -23,8 +23,10 @@ ROUTE_KEYS = {
     "duration_seconds",
     "arrival",
     "miles_by_level",
+    "average_risk",
     "path",
     "checkpoints",
+    "stretches",
 }
 CHECKPOINT_KEYS = {
     "latitude",
@@ -34,6 +36,7 @@ CHECKPOINT_KEYS = {
     "level",
     "reasons",
     "wind_mph",
+    "gust_mph",
     "rain_in_per_hour",
     "snow_in_per_hour",
 }
@@ -59,11 +62,21 @@ class FakeWeather:
 
 @pytest.fixture
 def use_planner(monkeypatch):
-    def use(routing):
-        planner = TripPlanner(routing, FakeWeather())
-        monkeypatch.setattr(views, "trip_planner", lambda: planner)
+    def use(routing, weather=None):
+        planner = TripPlanner(routing, weather or FakeWeather())
+
+        def trip_planner():
+            return planner
+
+        monkeypatch.setattr(views, "trip_planner", trip_planner)
 
     return use
+
+
+@pytest.fixture
+def two_per_hour(monkeypatch):
+    rates = {"planning": "2/hour", "heatmap": "2/hour", "places": "2/hour"}
+    monkeypatch.setattr(ScopedRateThrottle, "THROTTLE_RATES", rates)
 
 
 def trip(**changes):
@@ -91,6 +104,7 @@ def test_plans_a_trip(use_planner):
     assert len(routes) == 2
     assert set(routes[0]) == ROUTE_KEYS
     assert set(routes[0]["checkpoints"][0]) == CHECKPOINT_KEYS
+    assert set(routes[0]["stretches"][0]) == {"level", "first_point", "last_point"}
     assert set(routes[0]["miles_by_level"]) == {
         "low",
         "moderate",
@@ -166,6 +180,14 @@ def test_provider_failure_is_502_with_a_safe_message(use_planner):
     assert response.json() == {"detail": "The routing service returned an error."}
 
 
+def test_unexpected_error_is_json_500_without_internal_details(use_planner):
+    use_planner(FakeRouting(error=KeyError("internal detail /srv/secret.py")))
+    response = post(trip())
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Something went wrong on our side. Try again."}
+    assert "internal detail" not in response.content.decode()
+
+
 def heatmap_request(**changes):
     body = {
         "routes": [
@@ -215,14 +237,57 @@ def test_heatmap_rejects_bad_routes(monkeypatch, routes):
     assert "routes" in response.json()
 
 
-def test_planning_is_rate_limited(use_planner, monkeypatch):
+def test_planning_is_rate_limited_with_a_wait_in_minutes(use_planner, two_per_hour):
     use_planner(FakeRouting())
-    monkeypatch.setattr(
-        ScopedRateThrottle, "THROTTLE_RATES", {"planning": "2/hour", "places": "2/hour"}
-    )
     assert post(trip()).status_code == 200
     assert post(trip()).status_code == 200
-    assert post(trip()).status_code == 429
+    response = post(trip())
+    assert response.status_code == 429
+    assert response.json() == {
+        "detail": "Too many requests from this address. Try again in 60 minutes."
+    }
+    assert response["Retry-After"] == "3600"
+
+
+def test_a_made_up_forwarded_address_does_not_reset_the_limit(use_planner, two_per_hour):
+    use_planner(FakeRouting())
+    for address in ("1.1.1.1", "2.2.2.2"):
+        response = APIClient().post(URL, trip(), format="json", HTTP_X_FORWARDED_FOR=address)
+        assert response.status_code == 200
+    response = APIClient().post(URL, trip(), format="json", HTTP_X_FORWARDED_FOR="3.3.3.3")
+    assert response.status_code == 429
+
+
+def test_api_answers_are_never_cached(use_planner):
+    use_planner(FakeRouting())
+    assert "no-store" in post(trip())["Cache-Control"]
+    assert "no-store" in APIClient().get("/api/v1/nothing-here/")["Cache-Control"]
+
+
+def test_rejected_input_does_not_use_up_the_limit(use_planner, two_per_hour):
+    use_planner(FakeRouting())
+    for _ in range(3):
+        assert post(trip(load_lbs=0)).status_code == 400
+    assert post(trip()).status_code == 200
+
+
+def test_heatmaps_have_their_own_limit(use_planner, two_per_hour, monkeypatch):
+    use_planner(FakeRouting())
+    monkeypatch.setattr(views, "weather_provider", FakeWeather)
+    post(trip())
+    post(trip())
+    assert post_heatmap(heatmap_request()).status_code == 200
+
+
+def test_trip_past_the_forecast_is_422(use_planner):
+    class ShortForecast:
+        def weather_at(self, stops):
+            raise BeyondForecast("This trip ends after the last day of the weather forecast.")
+
+    use_planner(FakeRouting(), ShortForecast())
+    response = post(trip())
+    assert response.status_code == 422
+    assert "forecast" in response.json()["detail"]
 
 
 class FakePlaces:
@@ -245,3 +310,40 @@ def test_place_search_needs_two_letters(monkeypatch):
     response = APIClient().get("/api/v1/places/", {"query": "c"})
     assert response.status_code == 400
     assert "query" in response.json()
+
+
+def test_busy_weather_service_is_503_with_retry_after(use_planner):
+    class BusyWeather:
+        def weather_at(self, stops):
+            raise WeatherServiceBusy("Try again in a minute.", retry_after_seconds=60)
+
+    use_planner(FakeRouting(), BusyWeather())
+    response = post(trip())
+    assert response.status_code == 503
+    assert response["Retry-After"] == "60"
+
+
+def test_daily_weather_limit_is_503_without_retry_after(use_planner):
+    class ExhaustedWeather:
+        def weather_at(self, stops):
+            raise WeatherServiceBusy("Try again later.")
+
+    use_planner(FakeRouting(), ExhaustedWeather())
+    response = post(trip())
+    assert response.status_code == 503
+    assert "Retry-After" not in response
+
+
+@pytest.mark.parametrize("url", ["/api/v1/nothing-here/", "/api/v1/nothing-here"])
+@pytest.mark.parametrize("method", ["get", "post", "put", "delete"])
+def test_unknown_api_url_is_json_404_for_any_method(method, url):
+    response = getattr(APIClient(), method)(url)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not found."}
+
+
+def test_endpoints_work_without_a_trailing_slash(use_planner, monkeypatch):
+    use_planner(FakeRouting())
+    monkeypatch.setattr(views, "place_search", FakePlaces)
+    assert APIClient().get("/api/v1/places", {"query": "chic"}).status_code == 200
+    assert APIClient().post("/api/v1/trip-plans", trip(), format="json").status_code == 200

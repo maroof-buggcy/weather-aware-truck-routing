@@ -8,6 +8,7 @@ import requests
 from django.core.cache.backends.base import BaseCache
 
 from trips.exceptions import NoRouteFound, PlaceSearchError, RoutingError
+from trips.http_client import session
 from trips.routes import Location, Route, RoutePoint, miles_between, part_way
 
 logger = logging.getLogger(__name__)
@@ -15,8 +16,12 @@ logger = logging.getLogger(__name__)
 ROUTE_URL = "https://api.tomtom.com/routing/1/calculateRoute/{origin}:{destination}/json"
 SEARCH_URL = "https://api.tomtom.com/search/2/search/{query}.json"
 TIMEOUT_SECONDS = 15
+ROUTE_TIMEOUT_SECONDS = 30
 
 ROUTE_OPTIONS = 3
+# Not "shortest": TomTom warns it can time out on long trips.
+EXTRA_ROUTE_TYPES = ("eco", "short")
+SAME_ROAD_SHARE = 0.01
 EMPTY_TRUCK_LBS = 35_000
 TRUCK_TOP_SPEED_KMH = 105  # 65 mph
 KG_PER_LB = 0.45359237
@@ -27,6 +32,7 @@ NO_ROUTE_CODES = {"NO_ROUTE_FOUND", "MAP_MATCHING_FAILURE"}
 PLACES_PER_SEARCH = 5
 # Places don't move and typed searches repeat.
 SEARCH_CACHE_SECONDS = 24 * 60 * 60
+ROUTE_CACHE_SECONDS = 10 * 60
 
 
 @dataclass(frozen=True)
@@ -36,8 +42,9 @@ class Place:
 
 
 class TomTomRouting:
-    def __init__(self, api_key: str):
+    def __init__(self, api_key: str, cache: BaseCache):
         self.api_key = api_key
+        self.cache = cache
 
     def truck_routes(
         self,
@@ -45,6 +52,45 @@ class TomTomRouting:
         destination: Location,
         departure: datetime,
         load_lbs: int,
+    ) -> list[Route]:
+        # Changing only the checkpoint spacing gives the same roads, so skip TomTom's ~10 s.
+        key = (
+            f"routes:{origin.latitude},{origin.longitude}:"
+            f"{destination.latitude},{destination.longitude}:{departure:%Y%m%d%H%M}:{load_lbs}"
+        )
+        routes = self.cache.get(key)
+        if routes is None:
+            routes = self.fetch(origin, destination, departure, load_lbs)
+            self.cache.set(key, routes, ROUTE_CACHE_SECONDS)
+        return routes
+
+    def fetch(
+        self,
+        origin: Location,
+        destination: Location,
+        departure: datetime,
+        load_lbs: int,
+    ) -> list[Route]:
+        routes = self.request(origin, destination, departure, load_lbs, "fastest")
+        for route_type in EXTRA_ROUTE_TYPES:
+            if len(routes) >= ROUTE_OPTIONS:
+                break
+            try:
+                extra = self.request(origin, destination, departure, load_lbs, route_type)
+            except (RoutingError, NoRouteFound):
+                break
+            for route in extra:
+                if len(routes) < ROUTE_OPTIONS and is_new_road(route, routes):
+                    routes.append(route)
+        return routes
+
+    def request(
+        self,
+        origin: Location,
+        destination: Location,
+        departure: datetime,
+        load_lbs: int,
+        route_type: str,
     ) -> list[Route]:
         url = ROUTE_URL.format(
             origin=f"{origin.latitude},{origin.longitude}",
@@ -58,13 +104,14 @@ class TomTomRouting:
             "vehicleMaxSpeed": TRUCK_TOP_SPEED_KMH,
             "departAt": departure.isoformat(),
             "traffic": "true",
+            "routeType": route_type,
             "maxAlternatives": ROUTE_OPTIONS - 1,
             "routeRepresentation": "polyline",
             "extendedRouteRepresentation": ["distance", "travelTime"],
         }
 
         try:
-            response = requests.get(url, params=params, timeout=TIMEOUT_SECONDS)
+            response = session.get(url, params=params, timeout=ROUTE_TIMEOUT_SECONDS)
         except requests.RequestException as error:
             raise RoutingError("The routing service could not be reached.") from error
 
@@ -90,7 +137,7 @@ class TomTomPlaces:
         self.cache = cache
 
     def search(self, query: str) -> list[Place]:
-        key = "places:" + query.strip().lower()
+        key = "places:" + "_".join(query.lower().split())
         places = self.cache.get(key)
         if places is None:
             places = self.fetch(query)
@@ -105,7 +152,7 @@ class TomTomPlaces:
             "countrySet": "US",
         }
         try:
-            response = requests.get(
+            response = session.get(
                 SEARCH_URL.format(query=quote(query)),
                 params=params,
                 timeout=TIMEOUT_SECONDS,
@@ -131,6 +178,18 @@ class TomTomPlaces:
                 )
             )
         return places
+
+
+def is_new_road(route: Route, known: list[Route]) -> bool:
+    for other in known:
+        miles_gap = abs(route.miles - other.miles)
+        seconds_gap = abs(route.duration_seconds - other.duration_seconds)
+        if (
+            miles_gap <= SAME_ROAD_SHARE * other.miles
+            and seconds_gap <= SAME_ROAD_SHARE * other.duration_seconds
+        ):
+            return False
+    return True
 
 
 def place_name(result: dict) -> str:

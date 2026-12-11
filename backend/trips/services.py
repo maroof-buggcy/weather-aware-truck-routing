@@ -1,10 +1,9 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from itertools import pairwise
 from typing import Protocol
 
 from django.conf import settings
-from django.core.cache import cache
+from django.core.cache import cache, caches
 
 from trips.exceptions import NoRouteFound
 from trips.open_meteo import OpenMeteoWeather
@@ -15,11 +14,19 @@ from trips.risk import (
     Weather,
     assess_risk,
     recommend,
-    recommendation_reason,
     score_route,
 )
-from trips.routes import Location, Route, RoutePoint, place_checkpoints
+from trips.routes import (
+    Location,
+    Route,
+    RoutePoint,
+    path_with_checkpoints,
+    place_checkpoints,
+    simplify_path,
+)
 from trips.tomtom import TomTomPlaces, TomTomRouting
+
+PATH_TOLERANCE_MILES = 0.0125
 
 
 class RoutingProvider(Protocol):
@@ -46,9 +53,19 @@ class Checkpoint:
 
 
 @dataclass(frozen=True)
+class Stretch:
+    from_mile: float
+    to_mile: float
+    level: RiskLevel
+    first_point: int
+    last_point: int
+
+
+@dataclass(frozen=True)
 class PlannedRoute:
-    points: list[RoutePoint]
+    path: list[RoutePoint]
     checkpoints: list[Checkpoint]
+    stretches: list[Stretch]
     risk: RouteRisk
     arrival: datetime
     recommended: bool
@@ -72,63 +89,69 @@ class TripPlanner:
         if not routes:
             raise NoRouteFound("No truck route connects these two places.")
 
-        checkpoints_per_route = self.checkpoints_with_weather(
-            routes, departure, load_lbs, every_miles
-        )
+        stops_per_route = []
+        for route in routes:
+            stops_per_route.append(place_checkpoints(route.points, every_miles))
+        checkpoints_per_route = self.checkpoints_with_weather(stops_per_route, departure, load_lbs)
 
+        paths = []
+        stretches_per_route = []
         risks = []
-        for route, checkpoints in zip(routes, checkpoints_per_route):
-            risks.append(score_route(stretches(checkpoints), route.duration_seconds))
-        best = recommend(risks)
-        reason = recommendation_reason(best, risks)
+        for route, stops, checkpoints in zip(routes, stops_per_route, checkpoints_per_route):
+            road = simplify_path(route.points, PATH_TOLERANCE_MILES)
+            path, checkpoint_indexes = path_with_checkpoints(road, stops)
+            paths.append(path)
+            route_stretches = stretches(checkpoints, checkpoint_indexes)
+            stretches_per_route.append(route_stretches)
+            segments = []
+            for stretch in route_stretches:
+                segments.append((stretch.to_mile - stretch.from_mile, stretch.level))
+            risks.append(score_route(segments, route.duration_seconds))
+        recommendation = recommend(risks)
 
         planned = []
-        for route, checkpoints, risk in zip(routes, checkpoints_per_route, risks):
-            is_best = risk is best
+        for index, route in enumerate(routes):
+            risk = risks[index]
+            is_best = risk is recommendation.route
             planned.append(
                 PlannedRoute(
-                    points=route.points,
-                    checkpoints=checkpoints,
+                    path=paths[index],
+                    checkpoints=checkpoints_per_route[index],
+                    stretches=stretches_per_route[index],
                     risk=risk,
                     arrival=departure + timedelta(seconds=route.duration_seconds),
                     recommended=is_best,
-                    recommendation_reason=reason if is_best else None,
+                    recommendation_reason=recommendation.reason if is_best else None,
                 )
             )
         return planned
 
     def checkpoints_with_weather(
         self,
-        routes: list[Route],
+        stops_per_route: list[list[RoutePoint]],
         departure: datetime,
         load_lbs: int,
-        every_miles: int,
     ) -> list[list[Checkpoint]]:
-        stops_per_route = []
         all_stops = []
-        for route in routes:
-            stops = []
-            for point in place_checkpoints(route.points, every_miles):
-                location = Location(point.latitude, point.longitude)
-                arrival = departure + timedelta(seconds=point.seconds_from_start)
-                stops.append((location, arrival, point.miles_from_start))
-                all_stops.append((location, arrival))
-            stops_per_route.append(stops)
+        for stops in stops_per_route:
+            for stop in stops:
+                location = Location(stop.latitude, stop.longitude)
+                all_stops.append((location, departure + timedelta(seconds=stop.seconds_from_start)))
 
-        # One call for all routes.
         weather_for_all = self.weather.weather_at(all_stops)
 
         checkpoints_per_route = []
         next_weather = 0
         for stops in stops_per_route:
             checkpoints = []
-            for location, arrival, miles in stops:
+            for stop in stops:
+                location, arrival = all_stops[next_weather]
                 weather = weather_for_all[next_weather]
                 next_weather += 1
                 checkpoints.append(
                     Checkpoint(
                         location=location,
-                        miles_from_start=miles,
+                        miles_from_start=stop.miles_from_start,
                         arrival=arrival,
                         weather=weather,
                         risk=assess_risk(weather, load_lbs),
@@ -138,12 +161,21 @@ class TripPlanner:
         return checkpoints_per_route
 
 
-def stretches(checkpoints: list[Checkpoint]) -> list[tuple[float, RiskLevel]]:
+def stretches(checkpoints: list[Checkpoint], checkpoint_indexes: list[int]) -> list[Stretch]:
     # A stretch takes the worse of its two ends.
     result = []
-    for start, end in pairwise(checkpoints):
-        miles = end.miles_from_start - start.miles_from_start
-        result.append((miles, max(start.risk.level, end.risk.level)))
+    for index in range(1, len(checkpoints)):
+        start = checkpoints[index - 1]
+        end = checkpoints[index]
+        result.append(
+            Stretch(
+                from_mile=start.miles_from_start,
+                to_mile=end.miles_from_start,
+                level=max(start.risk.level, end.risk.level),
+                first_point=checkpoint_indexes[index - 1],
+                last_point=checkpoint_indexes[index],
+            )
+        )
     return result
 
 
@@ -152,7 +184,7 @@ def weather_provider() -> WeatherProvider:
 
 
 def trip_planner() -> TripPlanner:
-    return TripPlanner(TomTomRouting(settings.TOMTOM_API_KEY), weather_provider())
+    return TripPlanner(TomTomRouting(settings.TOMTOM_API_KEY, caches["routes"]), weather_provider())
 
 
 def place_search() -> TomTomPlaces:

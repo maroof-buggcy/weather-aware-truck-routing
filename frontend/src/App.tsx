@@ -1,6 +1,7 @@
 import { lazy, Suspense, useDeferredValue, useState } from 'react';
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
+import Skeleton from '@mui/material/Skeleton';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 
@@ -31,7 +32,6 @@ export function App() {
     const [hour, setHour] = useState(0);
     const [previewIndex, setPreviewIndex] = useState<number | null>(null);
 
-    // Routes first, heatmap after.
     async function handleSubmit(trip: TripPlanRequestDTO, destination: string) {
         const newPlan = await planRoutes(trip, destination);
         if (newPlan) {
@@ -39,8 +39,8 @@ export function App() {
             forecast.loadHeatmap(newPlan, trip);
         }
     }
-    // The slider stays smooth while the map catches up.
     const shownHour = useDeferredValue(hour);
+    const shownPlan = isLoading ? null : plan;
 
     return (
         <Box
@@ -77,9 +77,10 @@ export function App() {
                         error={error}
                         onSubmit={handleSubmit}
                     />
-                    {plan && (
+                    {isLoading && <Planning />}
+                    {shownPlan && (
                         <RouteList
-                            routes={plan.routes}
+                            routes={shownPlan.routes}
                             destinationName={destinationName}
                             selectedIndex={selectedIndex}
                             onSelect={selectRoute}
@@ -91,21 +92,22 @@ export function App() {
             <Box
                 component="main"
                 sx={{
-                    flex: 1,
+                    flex: { xs: 'none', md: 1 },
                     position: 'relative',
                     height: { xs: '60vh', md: 'auto' },
                 }}
             >
                 <Suspense fallback={<MapLoading />}>
                     <RouteMap
-                        routes={plan?.routes ?? []}
+                        routes={shownPlan?.routes ?? []}
                         selectedIndex={selectedIndex}
                         previewIndex={previewIndex}
-                        heatmap={forecast.heatmap}
+                        heatmap={shownPlan ? forecast.heatmap : null}
                         hour={shownHour}
+                        onSelect={selectRoute}
                     />
                 </Suspense>
-                {plan && (
+                {shownPlan && (
                     <ForecastPanel
                         heatmap={forecast.heatmap}
                         isLoading={forecast.isLoading}
@@ -116,6 +118,20 @@ export function App() {
                 )}
             </Box>
         </Box>
+    );
+}
+
+function Planning() {
+    return (
+        <Stack spacing={1.5} aria-busy="true">
+            <Typography variant="body2" role="status">
+                Finding truck routes and checking the weather at every
+                checkpoint.
+            </Typography>
+            <Skeleton variant="rounded" height={150} />
+            <Skeleton variant="rounded" height={150} />
+            <Skeleton variant="rounded" height={150} />
+        </Stack>
     );
 }
 

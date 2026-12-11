@@ -15,6 +15,16 @@ export function WeatherLayer({ heatmap, hour }: WeatherLayerProps) {
     // Built once; the slider only swaps the colour rule.
     const squares = useMemo(() => gridSquares(heatmap), [heatmap]);
 
+    // MapLibre can't fade colours read from data, so the slider blends two hours.
+    const before = Math.floor(hour);
+    const after = Math.min(before + 1, heatmap.hours.length - 1);
+    const share = hour - before;
+    const level: ExpressionSpecification = [
+        '+',
+        ['*', 1 - share, ['get', `hour_${before}`]],
+        ['*', share, ['get', `hour_${after}`]],
+    ];
+
     return (
         <Source id="weather" type="geojson" data={squares}>
             <Layer
@@ -22,28 +32,37 @@ export function WeatherLayer({ heatmap, hour }: WeatherLayerProps) {
                 type="fill"
                 beforeId="route-edges"
                 paint={{
-                    'fill-color': colorForHour(hour),
-                    'fill-opacity': 0.4,
+                    // Antialiased edges overlap and draw seams between squares.
+                    'fill-antialias': false,
+                    'fill-color': [
+                        'interpolate',
+                        ['linear'],
+                        level,
+                        0,
+                        RISK_COLORS.low,
+                        1,
+                        RISK_COLORS.moderate,
+                        2,
+                        RISK_COLORS.high,
+                        3,
+                        RISK_COLORS.severe,
+                        4,
+                        RISK_COLORS.no_travel,
+                    ],
+                    // Low risk stays faint so the covered corridor still shows.
+                    'fill-opacity': [
+                        'interpolate',
+                        ['linear'],
+                        level,
+                        0,
+                        0.12,
+                        1,
+                        0.4,
+                    ],
                 }}
             />
         </Source>
     );
-}
-
-function colorForHour(hour: number): ExpressionSpecification {
-    return [
-        'match',
-        ['get', `hour_${hour}`],
-        1,
-        RISK_COLORS.moderate,
-        2,
-        RISK_COLORS.high,
-        3,
-        RISK_COLORS.severe,
-        4,
-        RISK_COLORS.no_travel,
-        'rgba(0, 0, 0, 0)',
-    ];
 }
 
 // MapLibre stringifies arrays, so each hour gets its own property.

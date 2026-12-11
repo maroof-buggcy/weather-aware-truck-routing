@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 import requests
@@ -13,8 +14,7 @@ CHICAGO = Location(41.8781, -87.6298)
 INDIANAPOLIS = Location(39.7684, -86.1581)
 DEPARTURE = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
 
-# Three points heading north; the second gap is twice as long as the first.
-# TomTom only reports distance and time for the first and last point.
+# TomTom times only the first and last of these three points; the second gap is twice the first.
 ROUTE_DATA = {
     "legs": [
         {
@@ -30,6 +30,29 @@ ROUTE_DATA = {
         {"pointIndex": 2, "distanceInMeters": 33_000, "travelTimeInSeconds": 1800},
     ],
 }
+
+
+def route_data(meters, seconds):
+    return {
+        "legs": [
+            {
+                "points": [
+                    {"latitude": 40.0, "longitude": -90.0},
+                    {"latitude": 40.3, "longitude": -90.0},
+                ]
+            }
+        ],
+        "progress": [
+            {"pointIndex": 0, "distanceInMeters": 0, "travelTimeInSeconds": 0},
+            {"pointIndex": 1, "distanceInMeters": meters, "travelTimeInSeconds": seconds},
+        ],
+    }
+
+
+FAST = route_data(33_000, 1800)
+FAST_AGAIN = route_data(33_100, 1805)
+ECO = route_data(36_000, 2000)
+SHORT = route_data(31_000, 2100)
 
 
 class FakeResponse:
@@ -51,9 +74,18 @@ def fake_get(status_code, body, captured=None):
     return get
 
 
-def plan(monkeypatch, get, load_lbs=30_000):
-    monkeypatch.setattr(tomtom.requests, "get", get)
-    return TomTomRouting("test-key").truck_routes(CHICAGO, INDIANAPOLIS, DEPARTURE, load_lbs)
+def routes_by_type(bodies, calls):
+    def get(url, params, timeout):
+        calls.append(params["routeType"])
+        return FakeResponse(200, {"routes": bodies[params["routeType"]]})
+
+    return get
+
+
+def plan(monkeypatch, get, load_lbs=30_000, cache=None):
+    monkeypatch.setattr(tomtom.session, "get", get)
+    routing = TomTomRouting("test-key", cache or LocMemCache(str(uuid4()), {}))
+    return routing.truck_routes(CHICAGO, INDIANAPOLIS, DEPARTURE, load_lbs)
 
 
 def test_points_between_reported_ones_are_filled_by_road_distance():
@@ -77,9 +109,31 @@ def test_asks_for_a_truck_route_with_the_load_weight(monkeypatch):
     assert captured["departAt"] == "2026-12-10T15:00:00+00:00"
 
 
-def test_returns_every_route(monkeypatch):
-    routes = plan(monkeypatch, fake_get(200, {"routes": [ROUTE_DATA, ROUTE_DATA]}))
-    assert len(routes) == 2
+def test_three_routes_take_one_request(monkeypatch):
+    calls = []
+    bodies = {"fastest": [FAST, ECO, SHORT]}
+    routes = plan(monkeypatch, routes_by_type(bodies, calls))
+    assert len(routes) == 3
+    assert calls == ["fastest"]
+
+
+def test_missing_routes_come_from_other_route_types_without_repeats(monkeypatch):
+    calls = []
+    bodies = {"fastest": [FAST], "eco": [FAST_AGAIN, ECO], "short": [SHORT, ECO]}
+    routes = plan(monkeypatch, routes_by_type(bodies, calls))
+
+    assert [round(route.duration_seconds) for route in routes] == [1800, 2000, 2100]
+    assert calls == ["fastest", "eco", "short"]
+
+
+def test_a_failed_extra_request_keeps_the_routes_found(monkeypatch):
+    def get(url, params, timeout):
+        if params["routeType"] == "fastest":
+            return FakeResponse(200, {"routes": [FAST]})
+        return FakeResponse(500, {"error": "boom"})
+
+    routes = plan(monkeypatch, get)
+    assert len(routes) == 1
 
 
 @pytest.mark.parametrize("code", ["NO_ROUTE_FOUND", "MAP_MATCHING_FAILURE"])
@@ -129,7 +183,7 @@ def places(request):
 
 
 def test_search_reads_names_and_positions(monkeypatch, places):
-    monkeypatch.setattr(tomtom.requests, "get", fake_get(200, SEARCH_BODY))
+    monkeypatch.setattr(tomtom.session, "get", fake_get(200, SEARCH_BODY))
     found = places.search("chic")
 
     assert found[0].name == "Chicago, IL"
@@ -144,13 +198,29 @@ def test_search_is_cached_ignoring_case_and_spaces(monkeypatch, places):
         calls.append(url)
         return FakeResponse(200, SEARCH_BODY)
 
-    monkeypatch.setattr(tomtom.requests, "get", get)
+    monkeypatch.setattr(tomtom.session, "get", get)
     places.search("Chicago")
     places.search(" chicago ")
     assert len(calls) == 1
 
 
 def test_search_failure_becomes_place_search_error(monkeypatch, places):
-    monkeypatch.setattr(tomtom.requests, "get", fake_get(403, {"error": "bad key"}))
+    monkeypatch.setattr(tomtom.session, "get", fake_get(403, {"error": "bad key"}))
     with pytest.raises(PlaceSearchError):
         places.search("chic")
+
+
+def test_same_trip_reuses_the_routes(monkeypatch, request):
+    calls = []
+
+    def get(url, params, timeout):
+        calls.append(params)
+        return FakeResponse(200, {"routes": [FAST, ECO, SHORT]})
+
+    cache = LocMemCache(request.node.name, {})
+    first = plan(monkeypatch, get, cache=cache)
+    second = plan(monkeypatch, get, cache=cache)
+    plan(monkeypatch, get, load_lbs=40_000, cache=cache)
+
+    assert second == first
+    assert len(calls) == 2

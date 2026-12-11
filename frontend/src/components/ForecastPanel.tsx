@@ -8,8 +8,10 @@ import Slider from '@mui/material/Slider';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 
-import { formatDateTime } from '@/lib/format';
+import { timeAtHour } from '@/lib/dates';
+import { formatDateTime, formatDuration } from '@/lib/format';
 import { RISK_COLORS, RISK_LABELS, RISK_LEVELS } from '@/lib/risk';
+import { colors } from '@/theme';
 import type { HeatmapResponseDTO } from '@/types/dto/trips';
 
 type ForecastPanelProps = {
@@ -20,7 +22,8 @@ type ForecastPanelProps = {
     onHourChange: (hour: number) => void;
 };
 
-const PLAY_STEP_MILLISECONDS = 500;
+const PLAY_STEP_HOURS = 0.1;
+const PLAY_STEP_MILLISECONDS = 50;
 
 export function ForecastPanel({
     heatmap,
@@ -40,7 +43,8 @@ export function ForecastPanel({
             if (hour >= lastHour) {
                 setIsPlaying(false);
             } else {
-                onHourChange(hour + 1);
+                const next = Math.round((hour + PLAY_STEP_HOURS) * 10) / 10;
+                onHourChange(Math.min(next, lastHour));
             }
         }, PLAY_STEP_MILLISECONDS);
         return () => clearTimeout(timer);
@@ -96,27 +100,30 @@ export function ForecastPanel({
                             {isPlaying ? 'Pause' : 'Play'}
                         </Button>
                         <Typography variant="subtitle2">
-                            Weather risk at{' '}
-                            {formatDateTime(heatmap.hours[hour])}
-                            {hour > 0 && `, ${hour} h after departure`}
+                            Weather risk at {shownTime(heatmap, hour)}
+                            {hour > 0 &&
+                                `, ${formatDuration(hour * 3600)} after departure`}
                         </Typography>
                     </Stack>
                     <Slider
                         value={hour}
                         min={0}
                         max={lastHour}
-                        step={1}
+                        step={PLAY_STEP_HOURS}
+                        shiftStep={1}
                         onChange={handleSliderChange}
                         aria-label="Hours after departure"
-                        getAriaValueText={(value) =>
-                            formatDateTime(heatmap.hours[value])
-                        }
+                        getAriaValueText={(value) => shownTime(heatmap, value)}
                     />
                     <Legend />
                 </>
             )}
         </Paper>
     );
+}
+
+function shownTime(heatmap: HeatmapResponseDTO, hour: number): string {
+    return formatDateTime(timeAtHour(heatmap.hours, hour).toISOString());
 }
 
 function Legend() {
@@ -127,7 +134,7 @@ function Legend() {
             useFlexGap
             sx={{ flexWrap: 'wrap' }}
         >
-            {RISK_LEVELS.filter((level) => level !== 'low').map((level) => (
+            {RISK_LEVELS.map((level) => (
                 <Stack
                     key={level}
                     direction="row"
@@ -147,9 +154,19 @@ function Legend() {
                     </Typography>
                 </Stack>
             ))}
-            <Typography variant="caption" color="text.secondary">
-                Clear areas are low risk
-            </Typography>
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+                <Box
+                    sx={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: '50%',
+                        bgcolor: colors.laneYellow,
+                        border: 2,
+                        borderColor: colors.asphalt,
+                    }}
+                />
+                <Typography variant="caption">Truck at this hour</Typography>
+            </Stack>
         </Stack>
     );
 }
